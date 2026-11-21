@@ -47,6 +47,7 @@ class TestRunStatus(unittest.TestCase):
             data["progress_line"],
             "0/10 projects avg_per_project=n/a eta=n/a",
         )
+        self.assertTrue(data.get("updated_at"))
 
     def test_start_skips_hidden_modules(self) -> None:
         """noop / collect_interactively / test modules are not written."""
@@ -114,32 +115,86 @@ class TestRunStatus(unittest.TestCase):
         self.assertEqual(data["total"], 47)
         self.assertIn("0/47", data["progress_line"])
 
-    def test_list_runs_orders_active_before_finished(self) -> None:
-        """list_runs returns running first, then recent finished."""
-        finished = {
+    def test_list_runs_orders_running_then_others_by_start(self) -> None:
+        """Running first; within each group, newest started_at first."""
+        older_finished = {
             "pid": 1,
             "module": "publish",
-            "command_line": "main.py publish",
+            "command_line": "publish",
             "started_at": "2026-10-28T10:00:00",
             "ended_at": datetime.now().isoformat(timespec="seconds"),
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
             "status": "completed",
             "completed": 5,
             "total": 5,
-            "progress_line": "5/5 projects avg_per_project=1.0s eta=0.0s",
+            "progress_line": "5/5 projects",
             "errors": 0,
             "warnings": 0,
             "last_drpid": None,
         }
-        (self.runs_dir / "1.json").write_text(
-            json.dumps(finished), encoding="utf-8-sig"
+        newer_finished = {
+            "pid": 2,
+            "module": "upload",
+            "command_line": "upload",
+            "started_at": "2026-10-29T12:00:00",
+            "ended_at": datetime.now().isoformat(timespec="seconds"),
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "status": "completed",
+            "completed": 1,
+            "total": 1,
+            "progress_line": "1/1 projects",
+            "errors": 0,
+            "warnings": 0,
+            "last_drpid": None,
+        }
+        older_running = {
+            "pid": 3,
+            "module": "collect",
+            "command_line": "collect",
+            "started_at": "2026-10-29T08:00:00",
+            "ended_at": None,
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "status": "running",
+            "completed": 1,
+            "total": 10,
+            "progress_line": "1/10 projects",
+            "errors": 0,
+            "warnings": 0,
+            "last_drpid": None,
+        }
+        newer_running = {
+            "pid": 4,
+            "module": "resume_upload",
+            "command_line": "resume_upload",
+            "started_at": "2026-10-29T18:00:00",
+            "ended_at": None,
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "status": "running",
+            "completed": 2,
+            "total": 5,
+            "progress_line": "2/5 projects",
+            "errors": 0,
+            "warnings": 0,
+            "last_drpid": None,
+        }
+        for name, row in (
+            ("1.json", older_finished),
+            ("2.json", newer_finished),
+            ("3.json", older_running),
+            ("4.json", newer_running),
+        ):
+            (self.runs_dir / name).write_text(json.dumps(row), encoding="utf-8-sig")
+        with patch("utils.RunStatus.pid_alive", return_value=True):
+            runs = RunStatus.list_runs()
+        self.assertEqual(
+            [(r["status"], r["module"]) for r in runs],
+            [
+                ("running", "resume_upload"),
+                ("running", "collect"),
+                ("completed", "upload"),
+                ("completed", "publish"),
+            ],
         )
-        RunStatus.start("collect", total=3, command_line=["main.py", "collect"])
-        runs = RunStatus.list_runs()
-        self.assertGreaterEqual(len(runs), 2)
-        self.assertEqual(runs[0]["status"], "running")
-        self.assertEqual(runs[0]["module"], "collect")
-        finished_rows = [r for r in runs if r["status"] == "completed"]
-        self.assertEqual(finished_rows[0]["module"], "publish")
 
     def test_list_runs_marks_stale_when_pid_dead(self) -> None:
         """A running file for a dead PID is reported as stale."""
@@ -188,15 +243,16 @@ class TestRunStatus(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         self.assertEqual(runs[0]["command_line"], "upload")
 
-    def test_list_runs_drops_old_finished(self) -> None:
-        """Finished runs older than 24h are omitted."""
-        old_ended = (datetime.now() - timedelta(hours=30)).isoformat(timespec="seconds")
+    def test_list_runs_drops_batches_idle_over_two_days(self) -> None:
+        """Batches with no progress for more than 2 days are omitted."""
+        old_stamp = (datetime.now() - timedelta(days=3)).isoformat(timespec="seconds")
         old = {
             "pid": 2,
             "module": "upload",
             "command_line": "main.py upload",
-            "started_at": "2026-10-01T10:00:00",
-            "ended_at": old_ended,
+            "started_at": old_stamp,
+            "ended_at": old_stamp,
+            "updated_at": old_stamp,
             "status": "completed",
             "completed": 1,
             "total": 1,
@@ -205,8 +261,35 @@ class TestRunStatus(unittest.TestCase):
             "warnings": 0,
             "last_drpid": None,
         }
-        (self.runs_dir / "2.json").write_text(json.dumps(old), encoding="utf-8-sig")
+        path = self.runs_dir / "2.json"
+        path.write_text(json.dumps(old), encoding="utf-8-sig")
+        # Keep mtime from overriding updated_at for legacy fallback paths.
+        old_epoch = (datetime.now() - timedelta(days=3)).timestamp()
+        os.utime(path, (old_epoch, old_epoch))
         self.assertEqual(RunStatus.list_runs(), [])
+
+    def test_list_runs_keeps_recent_finished_within_two_days(self) -> None:
+        """Finished batches with progress inside the 2-day window remain visible."""
+        recent = (datetime.now() - timedelta(hours=30)).isoformat(timespec="seconds")
+        row = {
+            "pid": 5,
+            "module": "upload",
+            "command_line": "upload",
+            "started_at": recent,
+            "ended_at": recent,
+            "updated_at": recent,
+            "status": "completed",
+            "completed": 1,
+            "total": 1,
+            "progress_line": "1/1 projects",
+            "errors": 0,
+            "warnings": 0,
+            "last_drpid": None,
+        }
+        (self.runs_dir / "5.json").write_text(json.dumps(row), encoding="utf-8-sig")
+        runs = RunStatus.list_runs()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["module"], "upload")
 
     def test_update_without_start_is_noop(self) -> None:
         """update_progress and finish do nothing when no active run."""

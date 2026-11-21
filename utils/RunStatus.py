@@ -19,7 +19,8 @@ from utils.windows_process import pid_alive, terminal_pid
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_RUNS_DIR = _PROJECT_ROOT / "debug" / "runs"
-_RETENTION = timedelta(hours=24)
+# Hide batches whose last progress write is older than this.
+_RETENTION = timedelta(days=2)
 # Modules that should not appear on the status dashboard.
 _HIDDEN_MODULES = frozenset({"noop", "collect_interactively", "help", "setup"})
 
@@ -235,15 +236,14 @@ class RunStatus:
         Load run files for the dashboard.
 
         Running files whose PID is dead are reported as ``stale``.
-        Finished runs older than 24 hours are omitted.
-        Order: running/stale first (newest start), then recent finished.
+        Batches with no progress in the last 2 days are omitted.
+        Order: ``running`` first (newest start), then all others (newest start).
         """
         directory = runs_dir if runs_dir is not None else cls._runs_dir
         if not directory.is_dir():
             return []
         cutoff = datetime.now() - _RETENTION
-        active: list[dict[str, Any]] = []
-        finished: list[dict[str, Any]] = []
+        runs: list[dict[str, Any]] = []
         for path in directory.glob("*.json"):
             record = cls._read_run_file(path)
             if record is None:
@@ -251,24 +251,67 @@ class RunStatus:
             module = str(record.get("module") or "")
             if not cls.tracks_module(module):
                 continue
+            last_progress = cls._last_progress_at(record, path)
+            if last_progress is not None and last_progress < cutoff:
+                continue
             record = cls._normalize_record(record)
             run_pid = int(record.get("pid") or 0)
             if not record.get("terminal_pid") and run_pid:
                 record = {**record, "terminal_pid": terminal_pid(run_pid)}
-            status = record.get("status")
-            if status == "running":
-                if not pid_alive(run_pid):
-                    # Status file says running, but the OS process is gone.
-                    record = {**record, "status": "stale"}
-                active.append(record)
-                continue
-            ended = cls._parse_iso(record.get("ended_at"))
-            if ended is not None and ended < cutoff:
-                continue
-            finished.append(record)
-        active.sort(key=lambda r: r.get("started_at") or "", reverse=True)
-        finished.sort(key=lambda r: r.get("ended_at") or "", reverse=True)
-        return active + finished
+            if record.get("status") == "running" and not pid_alive(run_pid):
+                # Status file says running, but the OS process is gone.
+                record = {**record, "status": "stale"}
+            runs.append(record)
+        return cls.sort_for_dashboard(runs)
+
+    @classmethod
+    def sort_for_dashboard(cls, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """
+        Order cards: running first, then others; each group by start descending.
+
+        Args:
+            runs: Dashboard run/card dicts.
+        """
+        running = [row for row in runs if row.get("status") == "running"]
+        others = [row for row in runs if row.get("status") != "running"]
+        key = lambda row: str(row.get("started_at") or "")
+        running.sort(key=key, reverse=True)
+        others.sort(key=key, reverse=True)
+        return running + others
+
+    @classmethod
+    def _last_progress_at(
+        cls,
+        record: dict[str, Any],
+        path: Path,
+    ) -> Optional[datetime]:
+        """
+        Return when this batch last recorded progress.
+
+        Prefers ``updated_at`` (stamped on every status write). Falls back to
+        ended/sample/start timestamps and the status-file mtime for older files.
+        """
+        updated = cls._parse_iso(record.get("updated_at"))
+        if updated is not None:
+            return updated
+        candidates: list[datetime] = []
+        for key in ("ended_at", "started_at"):
+            parsed = cls._parse_iso(record.get(key))
+            if parsed is not None:
+                candidates.append(parsed)
+        samples = record.get("project_samples")
+        if isinstance(samples, list):
+            for sample in samples:
+                if not isinstance(sample, dict):
+                    continue
+                parsed = cls._parse_iso(sample.get("finished_at"))
+                if parsed is not None:
+                    candidates.append(parsed)
+        try:
+            candidates.append(datetime.fromtimestamp(path.stat().st_mtime))
+        except OSError:
+            pass
+        return max(candidates) if candidates else None
 
     @classmethod
     def _display_command_line(cls, argv: list[str]) -> str:
@@ -357,6 +400,7 @@ class RunStatus:
     @classmethod
     def _write_unlocked(cls, path: Path, data: dict[str, Any]) -> None:
         """Atomically write JSON via a same-directory temp file."""
+        data["updated_at"] = datetime.now().isoformat(timespec="seconds")
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:

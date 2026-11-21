@@ -13,6 +13,8 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
+from utils.RunStatus import RunStatus
+
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _MAIN_PY_RE = re.compile(r"main\.py\b", re.IGNORECASE)
@@ -118,14 +120,7 @@ def merge_runs_with_terminals(
             continue
         merged.append(run)
 
-    active = [row for row in merged if row.get("status") in {"running", "stale"}]
-    finished = [row for row in merged if row.get("status") not in {"running", "stale"}]
-    active.sort(key=lambda row: row.get("started_at") or "", reverse=True)
-    finished.sort(
-        key=lambda row: row.get("ended_at") or row.get("started_at") or "",
-        reverse=True,
-    )
-    return active + finished
+    return RunStatus.sort_for_dashboard(merged)
 
 
 def _match_run_by_module(
