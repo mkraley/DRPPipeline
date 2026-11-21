@@ -38,19 +38,25 @@ def minimize_browser_window(page: Page) -> None:
 def minimize_again_soon(page: Page) -> None:
     """Minimize now, then twice more. Page script can restore the window late."""
     minimize_browser_window(page)
+    pid = _browser_pid(page)
+    if pid is None:
+        return
     threading.Thread(
         target=_minimize_later,
-        args=(page,),
+        args=(pid,),
         daemon=True,
         name="minimize-browser",
     ).start()
 
 
-def _minimize_later(page: Page) -> None:
-    """Minimize again after Chrome has finished bringing the window forward."""
+def _minimize_later(pid: int) -> None:
+    """Minimize again without touching Playwright from this thread."""
     for delay in (0.4, 1.2):
         time.sleep(delay)
-        minimize_browser_window(page)
+        try:
+            _minimize_process_windows(pid)
+        except Exception as exc:
+            Logger.debug("Could not minimize browser window: %s", exc)
 
 
 def keep_browser_window_minimized(page: Page) -> None:

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 from upload.DataLumosBrowserSession import DataLumosBrowserSession
 from upload.minimize_browser_window import (
+    _minimize_later,
     _playwright_window_pids,
     keep_browser_window_minimized,
     minimize_again_soon,
@@ -48,13 +49,24 @@ class TestMinimizeBrowserWindow(unittest.TestCase):
     def test_minimize_again_soon_repeats_after_the_first_call(self) -> None:
         """A late window restore is minimized again without blocking the caller."""
         page = MagicMock()
+        page.context.browser.process.pid = 4242
         with patch("upload.minimize_browser_window.minimize_browser_window") as minimize:
             with patch("upload.minimize_browser_window.threading.Thread") as thread:
                 minimize_again_soon(page)
         minimize.assert_called_once_with(page)
-        thread.assert_called_once()
+        self.assertEqual(thread.call_args.kwargs["args"], (4242,))
         self.assertTrue(thread.call_args.kwargs["daemon"])
         thread.return_value.start.assert_called_once()
+
+    def test_later_minimize_does_not_use_the_page(self) -> None:
+        """The follow-up thread only has a process id, not the Playwright page."""
+        with patch("upload.minimize_browser_window.time.sleep"):
+            with patch(
+                "upload.minimize_browser_window._minimize_process_windows"
+            ) as windows:
+                _minimize_later(4242)
+        self.assertEqual(windows.call_count, 2)
+        windows.assert_called_with(4242)
 
     def test_window_pids_include_sibling_chrome(self) -> None:
         """The visible window can be a Chrome process beside browser.process."""
