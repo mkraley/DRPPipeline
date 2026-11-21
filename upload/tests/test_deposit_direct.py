@@ -203,7 +203,8 @@ class TestDepositRequestBody(unittest.TestCase):
         self.assertEqual(result["status"], 200)
         page.goto.assert_called_once()
         self.assertIn("datalumos.org", page.goto.call_args.args[0])
-        minimize.assert_called_once_with(page)
+        self.assertEqual(minimize.call_count, 2)
+        minimize.assert_called_with(page)
 
 
 if __name__ == "__main__":

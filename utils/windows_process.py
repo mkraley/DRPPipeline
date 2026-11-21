@@ -8,7 +8,7 @@ which returns WinError 87 for other processes on Windows.
 from __future__ import annotations
 
 import sys
-from typing import Optional
+from typing import Any, Optional
 
 
 def pid_alive(pid: int) -> bool:
@@ -28,6 +28,23 @@ def pid_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
+
+
+def process_tree_pids(root_pid: int) -> set[int]:
+    """
+    Return ``root_pid`` and the ids of processes it started.
+
+    Other platforms return just ``root_pid``. An invalid id returns an empty set.
+
+    Args:
+        root_pid: Process whose descendants should be included.
+    """
+    root = int(root_pid)
+    if root <= 0:
+        return set()
+    if sys.platform != "win32":
+        return {root}
+    return _windows_process_tree(root)
 
 
 def terminal_pid(pid: int) -> Optional[int]:
@@ -71,6 +88,23 @@ def terminal_pid(pid: int) -> Optional[int]:
     return None
 
 
+def _windows_process_tree(root_pid: int) -> set[int]:
+    """Return ``root_pid`` plus descendant pids from a Toolhelp snapshot."""
+    children: dict[int, list[int]] = {}
+    for pid, parent, _name in _windows_processes():
+        children.setdefault(parent, []).append(pid)
+    found = {root_pid}
+    pending = [root_pid]
+    while pending:
+        parent = pending.pop()
+        for child in children.get(parent, []):
+            if child in found:
+                continue
+            found.add(child)
+            pending.append(child)
+    return found
+
+
 def _pid_alive_windows(pid: int) -> bool:
     """Windows liveness check via OpenProcess."""
     import ctypes
@@ -89,6 +123,14 @@ def _process_info_windows(pid: int) -> Optional[tuple[int, str]]:
     """
     Return ``(parent_pid, exe_name)`` for ``pid``, or None if not found.
     """
+    for process_id, parent, name in _windows_processes():
+        if process_id == int(pid):
+            return parent, name
+    return None
+
+
+def _windows_processes() -> list[tuple[int, int, str]]:
+    """Return ``(pid, parent_pid, exe_name)`` rows from a Toolhelp snapshot."""
     import ctypes
     from ctypes import wintypes
 
@@ -110,22 +152,27 @@ def _process_info_windows(pid: int) -> Optional[tuple[int, str]]:
     kernel32 = ctypes.windll.kernel32
     snapshot = kernel32.CreateToolhelp32Snapshot(th32cs_snapprocess, 0)
     if snapshot == -1:
-        return None
+        return []
+    rows: list[tuple[int, int, str]] = []
     try:
         entry = PROCESSENTRY32()
         entry.dwSize = ctypes.sizeof(PROCESSENTRY32)
         if not kernel32.Process32First(snapshot, ctypes.byref(entry)):
-            return None
+            return []
         while True:
-            if int(entry.th32ProcessID) == int(pid):
-                raw = entry.szExeFile
-                if isinstance(raw, bytes):
-                    name = raw.split(b"\0", 1)[0].decode("utf-8", errors="ignore")
-                else:
-                    name = str(raw)
-                return int(entry.th32ParentProcessID), name
+            rows.append(_process_row(entry))
             if not kernel32.Process32Next(snapshot, ctypes.byref(entry)):
                 break
     finally:
         kernel32.CloseHandle(snapshot)
-    return None
+    return rows
+
+
+def _process_row(entry: Any) -> tuple[int, int, str]:
+    """Read one Toolhelp process entry."""
+    raw = entry.szExeFile
+    if isinstance(raw, bytes):
+        name = raw.split(b"\0", 1)[0].decode("utf-8", errors="ignore")
+    else:
+        name = str(raw)
+    return int(entry.th32ProcessID), int(entry.th32ParentProcessID), name

@@ -26,6 +26,7 @@ from upload.DataLumosFileUploader import (
 )
 from upload.UploadIssueReporter import UploadIssueReporter
 from upload.deposit_direct import parse_body
+from upload.minimize_browser_window import minimize_again_soon
 from upload.deposit_page_request import DEPOSIT_SERVER, redact_secrets
 from utils.file_utils import format_file_size
 from utils.Logger import Logger
@@ -83,6 +84,7 @@ class DepositFileUpload:
     def upload_files(self, workspace_id: str, files: list[Path]) -> None:
         """POST each file to ``/uploadRawFile``, four at a time."""
         self._load_cookies()
+        minimize_again_soon(self._page)
         total = len(files)
         start = 0
         while start < total:
@@ -94,6 +96,7 @@ class DepositFileUpload:
         """Zip the folder and POST it to ``/uploadZipFile``."""
         zip_path = _zip_folder(folder)
         try:
+            minimize_again_soon(self._page)
             Logger.info("Uploading zip via deposit API: %s", zip_path.name)
             already = self._upload_one(workspace_id, zip_path, zip_upload=True)
             if already is not None:

@@ -6,7 +6,7 @@ import os
 import sys
 import unittest
 
-from utils.windows_process import pid_alive, terminal_pid
+from utils.windows_process import pid_alive, process_tree_pids, terminal_pid
 
 
 class TestWindowsProcess(unittest.TestCase):
@@ -15,6 +15,14 @@ class TestWindowsProcess(unittest.TestCase):
     def test_pid_alive_current_process(self) -> None:
         """The current interpreter PID is alive."""
         self.assertTrue(pid_alive(os.getpid()))
+
+    def test_process_tree_includes_the_root(self) -> None:
+        """The current process is part of its own process tree."""
+        self.assertIn(os.getpid(), process_tree_pids(os.getpid()))
+
+    def test_process_tree_rejects_bogus(self) -> None:
+        """A non-positive pid has no process tree."""
+        self.assertEqual(process_tree_pids(0), set())
 
     def test_pid_alive_rejects_bogus(self) -> None:
         """A clearly invalid PID is not alive."""

@@ -227,11 +227,13 @@ def _request_from_page(
         result = page.evaluate(AJAX_JS, request)
     except PlaywrightError as exc:
         Logger.warning("Deposit page retry failed: %s", exc)
-        return {
+        result = {
             "status": 403,
             "body": "Cloudflare browser check was not completed",
             "elapsedMs": 0,
         }
+    finally:
+        minimize_browser_window(page)
     if not isinstance(result, dict):
         return {"status": 0, "body": "", "elapsedMs": 0}
     return result
