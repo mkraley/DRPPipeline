@@ -92,6 +92,14 @@ class SourceChangeStore:
         )
         self._connection.commit()
 
+    def delete(self, drpid: int) -> None:
+        """Remove the report for one DRPID when a later check finds no changes."""
+        self._connection.execute(
+            "DELETE FROM source_changes WHERE drpid = ?",
+            (int(drpid),),
+        )
+        self._connection.commit()
+
     def get(self, drpid: int) -> SourceChangeRow | None:
         """Return the stored report, or None when this project has not been checked."""
         cursor = self._connection.execute(

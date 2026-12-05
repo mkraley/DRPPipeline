@@ -1,6 +1,7 @@
 """Tests for the USFS source comparer."""
 
 import unittest
+from unittest.mock import MagicMock, patch
 
 from check_source.UsfsSourceCheck import UsfsSourceCheck
 
@@ -58,3 +59,25 @@ class TestUsfsSourceCheck(unittest.TestCase):
         ).compare({"source_url": _SOURCE}, {}, [])
         self.assertTrue(report.page_gone)
         self.assertIn("404", report.unavailable_reason)
+
+    @patch("check_source.UsfsSourceCheck.UsfsPageDownloader")
+    def test_default_fetch_uses_the_collector_fallback(self, downloader_cls: MagicMock) -> None:
+        """The default fetch opens the USFS browser and closes it with the check."""
+        downloader = downloader_cls.return_value
+
+        def fetch(url: str, _downloader: object, timeout: int = 60) -> tuple[int, str, None, bool]:
+            if url.endswith(".html"):
+                return 200, "<html></html>", None, False
+            return 200, _DETAIL, None, False
+
+        with patch("check_source.UsfsSourceCheck.fetch_usfs_page_body", side_effect=fetch) as fetch_page:
+            checker = UsfsSourceCheck(probe=lambda _url: (None, None))
+            report = checker.compare(
+                {"source_url": _SOURCE, "title": "Forest inventory"},
+                {"data.zip": 1024},
+                [],
+            )
+            checker.close()
+        self.assertFalse(report.page_gone)
+        self.assertGreaterEqual(fetch_page.call_count, 1)
+        downloader.close.assert_called_once()

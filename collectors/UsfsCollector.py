@@ -39,7 +39,7 @@ from utils.IcpsrGeographicNormalizer import (
     log_geographic_normalization,
     normalize_geographic_metadata,
 )
-from utils.url_utils import fetch_page_body
+from collectors.UsfsPageFetch import fetch_usfs_page_body
 
 PublicationFile = Tuple[str, str, Optional[int]]
 
@@ -64,21 +64,8 @@ def _fetch_usfs_page_body(
     *,
     timeout: int = 60,
 ) -> Tuple[int, str, Optional[str], bool]:
-    """
-    Fetch USFS catalog HTML; fall back to Playwright when HTTP/curl fails.
-
-    fs.usda.gov often fails certificate verification under curl_cffi/requests on
-    Windows even though a real browser works fine.
-    """
-    status, body, content_type, logical_404 = fetch_page_body(url, timeout=timeout)
-    if status == 200 and body:
-        return status, body, content_type, logical_404
-    Logger.warning(
-        "HTTP fetch failed (status=%s) for %s; using Playwright browser",
-        status,
-        url,
-    )
-    return page_downloader.fetch_page_html(url, timeout=timeout)
+    """Fetch USFS catalog HTML, using the browser when HTTP fails."""
+    return fetch_usfs_page_body(url, page_downloader, timeout=timeout)
 
 
 class UsfsCollector(CollectorBase):

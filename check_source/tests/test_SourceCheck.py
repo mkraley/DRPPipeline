@@ -3,9 +3,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from check_source.ChangeReport import CatalogFile, ChangeReport
 from check_source.SourceCheck import SourceCheck
+from check_source.SourceCheckPersist import outcome_message
 from check_source.SourceCheckFactory import (
     SourceComparerNotImplemented,
     create_comparer,
@@ -88,6 +90,40 @@ class TestSourceCheck(unittest.TestCase):
         snapshot = SourceSnapshotStore(_connection()).list_for_project(self.drpid)
         self.assertEqual(snapshot[0].relative_path, "data.zip")
 
+    def test_no_changes_skips_report_and_folder(self) -> None:
+        """An unchanged project updates the check time and snapshot only."""
+        report = ChangeReport(
+            catalog_files=[CatalogFile("data.zip", "https://example.com/data.zip", 10)],
+        )
+        SourceCheck(_Comparer(report), published_reader=lambda _record: {}).run(self.drpid)
+        stored = Storage.get(self.drpid)
+        assert stored is not None
+        self.assertEqual(stored["status"], "updated_inventory")
+        self.assertIn("last_source_check", stored)
+        self.assertNotIn("folder_path", stored)
+        self.assertIsNone(SourceChangeStore(_connection()).get(self.drpid))
+        snapshot = SourceSnapshotStore(_connection()).list_for_project(self.drpid)
+        self.assertEqual(snapshot[0].relative_path, "data.zip")
+        folders = [path for path in self.temp.iterdir() if path.is_dir()]
+        self.assertEqual(folders, [])
+
+    def test_no_changes_removes_an_old_report(self) -> None:
+        """A later clean check deletes the source_changes row from an earlier difference."""
+        changed = ChangeReport(
+            metadata_before={"title": "Old"},
+            metadata_after={"title": "New"},
+            catalog_files=[CatalogFile("data.zip", "https://example.com/data.zip", 10)],
+        )
+        SourceCheck(_Comparer(changed), published_reader=lambda _record: {}).run(self.drpid)
+        clean = ChangeReport(
+            catalog_files=[CatalogFile("data.zip", "https://example.com/data.zip", 10)],
+        )
+        SourceCheck(_Comparer(clean), published_reader=lambda _record: {}).run(self.drpid)
+        self.assertIsNone(SourceChangeStore(_connection()).get(self.drpid))
+        stored = Storage.get(self.drpid)
+        assert stored is not None
+        self.assertEqual(stored["status"], "updated_inventory")
+
     def test_page_gone_does_not_replace_snapshot(self) -> None:
         """A missing catalog page sets source_unavailable and keeps no file list."""
         SourceCheck(
@@ -108,6 +144,25 @@ class TestSourceCheck(unittest.TestCase):
         assert stored is not None
         self.assertEqual(stored["status"], "updated_inventory")
         self.assertNotIn("last_source_check", stored)
+
+    def test_close_closes_the_comparer(self) -> None:
+        """The module close also closes a comparer that opened a browser."""
+        comparer = _Comparer(ChangeReport())
+        comparer.close = MagicMock()  # type: ignore[attr-defined]
+        SourceCheck(comparer, published_reader=lambda _record: {}).close()
+        comparer.close.assert_called_once()
+
+    def test_outcome_message_names_a_clean_check(self) -> None:
+        """A check with nothing different says so, instead of only the status."""
+        self.assertEqual(outcome_message(ChangeReport()), "no differences found")
+        self.assertEqual(
+            outcome_message(ChangeReport(page_gone=True, unavailable_reason="HTTP 404")),
+            "catalog page unavailable (HTTP 404)",
+        )
+        self.assertEqual(
+            outcome_message(ChangeReport(metadata_before={"title": "Old"})),
+            "differences found: metadata 1",
+        )
 
 
 def _connection():

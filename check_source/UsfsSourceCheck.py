@@ -13,8 +13,9 @@ from check_source.CatalogDiff import diff_catalog
 from check_source.ChangeReport import CatalogFile, ChangeReport
 from check_source.HttpFileProbe import HttpFileProbe
 from check_source.UsfsCatalogRead import metadata_from_pages, metadata_url, publication_files
+from collectors.UsfsPageDownloader import UsfsPageDownloader
+from collectors.UsfsPageFetch import fetch_usfs_page_body
 from storage.SourceSnapshotStore import SnapshotFile
-from utils.url_utils import fetch_page_body
 
 PageFetch = Callable[[str], tuple[int, str, bool]]
 FileProbe = Callable[[str], tuple[int | None, str | None]]
@@ -30,11 +31,19 @@ class UsfsSourceCheck:
     ) -> None:
         """
         Args:
-            fetch_page: ``(url) -> (status, html, logical_404)``. Defaults to HTTP fetch.
+            fetch_page: ``(url) -> (status, html, logical_404)``. Defaults to the
+                collector's HTTP fetch with a Playwright fallback.
             probe: ``(url) -> (content_length, YYYY-MM-DD)``. Defaults to HEAD.
         """
-        self._fetch_page = fetch_page or _http_fetch
+        self._fetch_page = fetch_page or self._fetch_with_browser
         self._probe = probe or HttpFileProbe().probe
+        self._downloader: UsfsPageDownloader | None = None
+
+    def close(self) -> None:
+        """Close the Playwright browser when this check opened one."""
+        if self._downloader is not None:
+            self._downloader.close()
+            self._downloader = None
 
     def compare(
         self,
@@ -109,10 +118,12 @@ class UsfsSourceCheck:
         return probed
 
 
-def _http_fetch(url: str) -> tuple[int, str, bool]:
-    """Fetch one page over HTTP."""
-    status, body, _content_type, logical_404 = fetch_page_body(url, timeout=60)
-    return status, body or "", bool(logical_404)
+    def _fetch_with_browser(self, url: str) -> tuple[int, str, bool]:
+        """Fetch one page, opening Playwright when HTTP fails."""
+        if self._downloader is None:
+            self._downloader = UsfsPageDownloader(headless=True)
+        status, body, _content_type, logical_404 = fetch_usfs_page_body(url, self._downloader)
+        return status, body or "", bool(logical_404)
 
 
 def _page_gone(status: int, html: str, logical_404: bool) -> bool:

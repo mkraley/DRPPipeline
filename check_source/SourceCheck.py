@@ -12,6 +12,8 @@ from typing import Any, Callable
 from check_source.ChangeReport import ChangeReport
 from check_source.SourceCheckFactory import SourceComparerNotImplemented, create_comparer
 from check_source.SourceCheckPersist import (
+    clear_report,
+    outcome_message,
     snapshots,
     status_values,
     store_report,
@@ -47,10 +49,13 @@ class SourceCheck:
         self._session: Any | None = None
 
     def close(self) -> None:
-        """Close the DataLumos browser when this run opened one."""
+        """Close the DataLumos browser and the source browser this run opened."""
         if self._session is not None:
             self._session.close()
             self._session = None
+        closer = getattr(self._comparer, "close", None)
+        if callable(closer):
+            closer()
 
     def run(self, drpid: int) -> None:
         """
@@ -68,7 +73,7 @@ class SourceCheck:
             )
             return
         try:
-            comparer = self._comparer if self._comparer is not None else create_comparer()
+            comparer = self._resolve_comparer()
         except SourceComparerNotImplemented as exc:
             Logger.error("DRPID %s: %s", drpid, exc)
             return
@@ -76,6 +81,12 @@ class SourceCheck:
         if report is None:
             return
         self._save(drpid, report)
+
+    def _resolve_comparer(self) -> Any:
+        """Return the comparer for this source, creating it once per run."""
+        if self._comparer is None:
+            self._comparer = create_comparer()
+        return self._comparer
 
     def _compare(self, drpid: int, record: dict[str, Any], comparer: Any) -> ChangeReport | None:
         """Return the report, or None when the comparison failed."""
@@ -104,8 +115,29 @@ class SourceCheck:
         return published_file_sizes(self._session, view_url)
 
     def _save(self, drpid: int, report: ChangeReport) -> None:
-        """Store the report, refresh the snapshot, and set status."""
+        """Refresh the snapshot. Write a report only when something changed."""
         checked_at = local_timestamp()
+        if not report.has_changes():
+            self._save_unchanged(drpid, report, checked_at)
+            return
+        self._save_changes(drpid, report, checked_at)
+
+    def _save_unchanged(self, drpid: int, report: ChangeReport, checked_at: str) -> None:
+        """Stamp the check time and snapshot, and drop any previous report."""
+        clear_report(drpid)
+        store_snapshot(drpid, report)
+        Storage.update_record(
+            drpid,
+            {
+                "status": "updated_inventory",
+                "last_source_check": checked_at,
+                "errors": None,
+            },
+        )
+        Logger.info("DRPID %s: %s", drpid, outcome_message(report))
+
+    def _save_changes(self, drpid: int, report: ChangeReport, checked_at: str) -> None:
+        """Store the report, refresh the snapshot, and set status."""
         store_report(drpid, report, checked_at)
         folder = write_report_file(drpid, report.render())
         if folder is None:
@@ -117,6 +149,5 @@ class SourceCheck:
             return
         if not report.page_gone:
             store_snapshot(drpid, report)
-        values = status_values(report, checked_at, folder)
-        Storage.update_record(drpid, values)
-        Logger.info("DRPID %s: source check status=%s", drpid, values["status"])
+        Storage.update_record(drpid, status_values(report, checked_at, folder))
+        Logger.info("DRPID %s: %s", drpid, outcome_message(report))

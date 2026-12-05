@@ -17,6 +17,11 @@ from utils.file_utils import create_output_folder
 _REPORT_NAME = "source_changes.txt"
 
 
+def clear_report(drpid: int) -> None:
+    """Remove a stored report so an unchanged project has no source_changes row."""
+    SourceChangeStore(sqlite_connection()).delete(drpid)
+
+
 def store_report(drpid: int, report: ChangeReport, checked_at: str) -> None:
     """Replace the source_changes row for this project."""
     SourceChangeStore(sqlite_connection()).replace(
@@ -78,6 +83,16 @@ def outcome_status(report: ChangeReport) -> str:
     return "updated_inventory"
 
 
+def outcome_message(report: ChangeReport) -> str:
+    """Return the log line for a completed check."""
+    if report.page_gone:
+        reason = report.unavailable_reason or "catalog page unavailable"
+        return f"catalog page unavailable ({reason})"
+    if not report.has_changes():
+        return "no differences found"
+    return "differences found: " + ", ".join(_difference_counts(report))
+
+
 def snapshots(drpid: int) -> list[SnapshotFile]:
     """Return the catalog file list stored for this project."""
     return SourceSnapshotStore(sqlite_connection()).list_for_project(drpid)
@@ -91,6 +106,17 @@ def sqlite_connection() -> Any:
     if not isinstance(instance, StorageSQLLite):
         raise TypeError("source check requires StorageSQLLite.")
     return instance.sqlite_connection()
+
+
+def _difference_counts(report: ChangeReport) -> list[str]:
+    """Count each kind of difference that is present."""
+    counts = {
+        "metadata": len(report.metadata_before),
+        "added": len(report.added),
+        "changed": len(report.changed),
+        "deleted": len(report.deleted),
+    }
+    return [f"{name} {count}" for name, count in counts.items() if count]
 
 
 def _file_dict(item: Any) -> dict[str, Any]:
