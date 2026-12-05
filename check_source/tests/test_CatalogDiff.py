@@ -1,0 +1,87 @@
+"""Tests for catalog metadata and file diffs."""
+
+import unittest
+
+from check_source.CatalogDiff import diff_catalog
+from check_source.ChangeReport import CatalogFile
+from storage.SourceSnapshotStore import SnapshotFile
+
+
+class TestCatalogDiff(unittest.TestCase):
+    """Diff stored metadata and files against a catalog listing."""
+
+    def test_metadata_and_new_file(self) -> None:
+        """A new title and a file missing from DataLumos are changes."""
+        report = diff_catalog(
+            {"title": "Old title", "summary": "Same"},
+            {"title": "New title", "summary": "Same"},
+            [_zip()],
+            {},
+            [],
+            "2026-05-26",
+        )
+        self.assertEqual(report.metadata_before["title"], "Old title")
+        self.assertEqual(report.metadata_after["title"], "New title")
+        self.assertEqual(report.added[0].relative_path, "data.zip")
+        self.assertTrue(report.has_changes())
+
+    def test_matching_published_file_is_unchanged(self) -> None:
+        """The same name and size against DataLumos is not a file change."""
+        report = diff_catalog(
+            {"title": "Title"},
+            {"title": "Title"},
+            [_zip()],
+            {"data.zip": 1000},
+            [],
+            "2026-05-26",
+        )
+        self.assertFalse(report.has_changes())
+        self.assertEqual(report.added, [])
+        self.assertEqual(report.changed, [])
+
+    def test_sidecar_on_datalumos_is_not_deleted(self) -> None:
+        """Generated page PDFs are not treated as removed catalog files."""
+        report = diff_catalog(
+            {},
+            {},
+            [],
+            {"catalog_detail.pdf": 10, "extra.csv": 20},
+            [],
+            "2026-05-26",
+        )
+        self.assertEqual(report.deleted, ["extra.csv"])
+
+    def test_snapshot_detects_size_change(self) -> None:
+        """A later check compares the catalog with the stored snapshot."""
+        report = diff_catalog(
+            {},
+            {},
+            [_zip()],
+            {},
+            [SnapshotFile("data.zip", "https://example.com/data.zip", 500)],
+            "2026-05-26",
+        )
+        self.assertEqual(report.changed[0].relative_path, "data.zip")
+
+    def test_html_download_ignores_size(self) -> None:
+        """An HTML file saved as PDF is not changed just because sizes differ."""
+        html = CatalogFile(
+            "notes.pdf",
+            "https://example.com/notes.html",
+            size_bytes=None,
+            size_comparable=False,
+        )
+        report = diff_catalog(
+            {},
+            {},
+            [html],
+            {"notes.pdf": 99999},
+            [],
+            "2026-05-26",
+        )
+        self.assertFalse(report.has_changes())
+
+
+def _zip() -> CatalogFile:
+    """One comparable catalog zip."""
+    return CatalogFile("data.zip", "https://example.com/data.zip", 1000)

@@ -70,6 +70,7 @@ class StorageSQLLite:
         ("download_date", "TEXT"),
         ("collection_notes", "TEXT"),
         ("published_url", "TEXT"),
+        ("last_source_check", "TEXT"),
     ]
 
     _INDEX_SQL = """
@@ -196,6 +197,7 @@ class StorageSQLLite:
             self._reorder_projects_columns_if_needed()
             self._fill_missing_next_steps()
             self._ensure_project_files_schema()
+            self._ensure_source_check_schema()
 
             self._initialized = True
             Logger.info(f"Storage initialized: {self._db_path}")
@@ -216,6 +218,7 @@ class StorageSQLLite:
             ("principal_investigators", "TEXT"),
             ("next_step", "TEXT"),
             ("last_change", "TEXT"),
+            ("last_source_check", "TEXT"),
         ]
         for column, col_type in migrations:
             try:
@@ -233,6 +236,15 @@ class StorageSQLLite:
 
         assert self._connection is not None
         ProjectFileStore.ensure_schema(self._connection)
+
+    def _ensure_source_check_schema(self) -> None:
+        """Create the source-check tables when missing."""
+        from storage.SourceChangeStore import SourceChangeStore
+        from storage.SourceSnapshotStore import SourceSnapshotStore
+
+        assert self._connection is not None
+        SourceChangeStore.ensure_schema(self._connection)
+        SourceSnapshotStore.ensure_schema(self._connection)
 
     def sqlite_connection(self) -> sqlite3.Connection:
         """

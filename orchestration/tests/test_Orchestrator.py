@@ -378,6 +378,33 @@ class TestOrchestrator(unittest.TestCase):
 
     @patch("orchestration.Orchestrator._find_module_class")
     @patch("storage.Storage")
+    def test_run_check_source_lists_inventory_and_skips_recent(
+        self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
+    ) -> None:
+        """check_source lists updated_inventory and drops a recent last_source_check."""
+        mock_storage = MagicMock()
+        mock_storage_cls.initialize.return_value = mock_storage
+        mock_storage_cls.get_instance.return_value = mock_storage
+        mock_storage_cls.list_eligible_projects.return_value = [
+            {"DRPID": 1, "source_url": "https://a.com", "last_source_check": None},
+            {
+                "DRPID": 2,
+                "source_url": "https://b.com",
+                "last_source_check": "2026-12-05 09:00:00",
+            },
+        ]
+        instance = MagicMock()
+        mock_find_class.return_value = MagicMock(return_value=instance)
+        Args._config["recheck_after_days"] = 30
+        with patch("orchestration.Orchestrator.Storage", mock_storage_cls):
+            Orchestrator.run("check_source")
+        mock_storage_cls.list_eligible_projects.assert_called_with(
+            "updated_inventory", None, None, None
+        )
+        instance.run.assert_called_once_with(1)
+
+    @patch("orchestration.Orchestrator._find_module_class")
+    @patch("storage.Storage")
     def test_run_retry_lists_error_status_and_clears_errors_on_success(
         self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
     ) -> None:

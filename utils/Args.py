@@ -120,6 +120,7 @@ class Args(metaclass=ArgsMeta):
         "start_row": None,  # If set, skip first (start_row - 1) rows (1-origin); used when listing from DB
         "start_drpid": None,  # If set, only projects with DRPID >= start_drpid (overrides start_row when set)
         "retry": False,  # If True, select prereq-error statuses and ignore errors field
+        "recheck_after_days": 30,  # check_source skips a newer last_source_check; 0 checks every row
         "ids": None,  # Optional list[int] of DRPIDs from --ids (ranges allowed)
         # clean_inprogress: DRPIDs whose DataLumos deposits must not be deleted
         "keep_ids": None,
@@ -328,6 +329,12 @@ class Args(metaclass=ArgsMeta):
                 help="Process projects in <prereq>-error status (ignore errors field); "
                 "clear errors on success",
             ),
+            recheck_after_days: Optional[int] = typer.Option(
+                None,
+                "--recheck-after-days",
+                help="check_source: skip a project checked more recently than this "
+                "many days. 0 checks every eligible project. Default 30.",
+            ),
             db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite database file"),
             storage: Optional[str] = typer.Option(None, "--storage", help="Storage implementation (e.g. StorageSQLLite)"),
             delete_all_db_entries: bool = typer.Option(
@@ -393,6 +400,8 @@ class Args(metaclass=ArgsMeta):
                 )
             if retry:
                 parsed_values["retry"] = True
+            if recheck_after_days is not None:
+                parsed_values["recheck_after_days"] = recheck_after_days
             if db_path is not None:
                 parsed_values["db_path"] = db_path
             if storage is not None:

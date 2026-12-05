@@ -36,6 +36,8 @@ MODULES
   publish               Update the Google Sheet with DataLumos links
   republish             Re-publish projects after missing-file repair (status re-uploaded)
   verify_upload         Verify uploaded file counts/sizes against DataLumos view pages
+  check_source          Compare published projects with their catalog pages
+                        (USFS first; --recheck-after-days, default 30)
   clean_inprogress      Reset stuck in-progress records
   noop                  No-op (useful for testing config)
   help                  Show this help message

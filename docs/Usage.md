@@ -329,7 +329,7 @@ If the config file does not exist, a warning is shown but the pipeline continues
 
 | Parameter | CLI | Config | Default | Description |
 |-----------|-----|--------|---------|-------------|
-| `module` | required (positional) | — | — | Module to run: `noop`, `source`, `collect`, `collect_interactively`, `upload`, `publish`, `clean_inprogress` |
+| `module` | required (positional) | — | — | Module to run: `noop`, `source`, `collect`, `collect_interactively`, `upload`, `publish`, `check_source`, `clean_inprogress` |
 | `config` / `-c` | yes | — | `./config.json` | Path to configuration file |
 | `log_level` / `-l` | yes | `log_level` | `INFO` | Logging level: `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `log_color` | yes (`--log-color`) | — | `false` | Color log severity in terminal (only when stdout is TTY) |

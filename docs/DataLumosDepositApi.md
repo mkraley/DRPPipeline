@@ -180,6 +180,25 @@ JSON body is the `getTermsAndConditions` object with these fields set:
 
 The POST can return before the public page exists. The pipeline then opens `https://www.datalumos.org/datalumos/project/{id}/version/V1/view` in the browser, up to 18 times about 5 seconds apart. That page is the public website, not a deposit call. It counts as published when the response is HTTP 200, the URL is not a login or Cloudflare challenge, and the HTML contains `Published Versions`.
 
+## Edits after a project exists
+
+`deposit.min.js` build 20261205-114943 (loaded from the signed-in workspace) uses these calls on a project that already exists. [`upload/WorkingCopyEdit.py`](../upload/WorkingCopyEdit.py) wraps them. They were read from that script. They have not yet been exercised against a published project.
+
+| Action | Call |
+|--------|------|
+| Delete one file or folder | `DELETE /deletePath?path={resourcePath}` |
+| Remove an agency or investigator | `GET /deleteCreator?name={key}&pk={path}&creatorType=person\|org&creatorId={id}` |
+| Remove a time period | `GET /deleteDateRange?name={key}&pk={path}&label={label}&mode={dataType}` |
+| Change an investigator | `POST /editPerson` with `path`, `indexPos`, `dataId`, `name`, and the person fields in the query |
+| Change an agency | `POST /editOrg` with `path`, `indexPos`, `dataId`, `name`, and `orgName` in the query |
+| Change a time period | `POST /editDateRange` with `path`, `indexPos`, `startDate`, `endDate`, and `label` in the query |
+
+`resourcePath` is the path on the file row from `GET /getResourcesPage`. Deleting a whole project still uses `path=/datalumos/{id}`. That call is refused once the project is published. Deleting one file uses the file path instead.
+
+A file that is already in the project is still uploaded with `POST /uploadRawFile`. An empty 200 body means the name is already there. This build has no separate replace-file call. Sending a new version of a file is `DELETE /deletePath` for that `resourcePath`, then `uploadRawFile` of the new bytes.
+
+Text fields such as summary, keywords, and notes stay on `POST /postProperty`, which overwrites the current value.
+
 ## Delete a draft
 
 `DELETE /deposit/deletePath?path={path}`

@@ -217,6 +217,7 @@ class DatalumosViewFileStats:
     file_count: int = 0
     total_bytes: int = 0
     file_names: Tuple[str, ...] = ()
+    file_bytes: Tuple[Tuple[str, Optional[int]], ...] = ()
     error: Optional[str] = None
 
     @classmethod
@@ -322,6 +323,7 @@ def _stats_including_view_folders(
 ) -> DatalumosViewFileStats:
     """Sum files at this level and recurse into folder rows."""
     names, sizes, folders = _split_view_entries(entries)
+    pairs = _named_bytes(names, sizes)
     total = 0 if not sizes else sum_sizes_text(sizes)
     if sizes and total is None:
         return DatalumosViewFileStats(
@@ -334,6 +336,7 @@ def _stats_including_view_folders(
     count = len(names)
     bytes_total = int(total or 0)
     all_names = list(names)
+    all_pairs = list(pairs)
     for folder_name, href in folders:
         nested = _read_published_folder(page, folder_name, href, depth)
         if nested.error:
@@ -341,11 +344,21 @@ def _stats_including_view_folders(
         count += nested.file_count
         bytes_total += nested.total_bytes
         all_names.extend(nested.file_names)
+        all_pairs.extend(nested.file_bytes)
     return DatalumosViewFileStats(
         file_count=count,
         total_bytes=bytes_total,
         file_names=tuple(all_names),
+        file_bytes=tuple(all_pairs),
     )
+
+
+def _named_bytes(names: list[str], sizes: list[str]) -> list[tuple[str, Optional[int]]]:
+    """Pair each file name with its parsed byte size."""
+    return [
+        (name, parse_file_size_to_bytes(size_text))
+        for name, size_text in zip(names, sizes)
+    ]
 
 
 def _split_view_entries(

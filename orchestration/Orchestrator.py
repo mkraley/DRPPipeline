@@ -94,6 +94,10 @@ MODULES: Dict[str, Dict[str, Any]] = {
         "prereq": "updated_inventory",
         "class_name": "UploadVerifier",
     },
+    "check_source": {
+        "prereq": "updated_inventory",
+        "class_name": "SourceCheck",
+    },
     "clean_inprogress": {
         "prereq": None,
         "class_name": "CleanupInProgress",
@@ -292,6 +296,48 @@ def _list_by_base_status(
     return Storage.list_eligible_projects(
         lookup, num_rows, start_row, start_drpid
     )
+
+
+def _check_source_projects(
+    *,
+    num_rows: Optional[int],
+    start_row: Optional[int],
+    start_drpid: Optional[int],
+    retry: bool,
+    ids: Optional[list[int]],
+) -> list[Dict[str, Any]]:
+    """
+    List projects for ``check_source``.
+
+    Normal runs take ``updated_inventory`` and skip a row whose
+    ``last_source_check`` is newer than ``--recheck-after-days``, unless
+    ``--ids`` names it. ``--retry`` takes ``source_check-error`` and restores
+    ``updated_inventory`` before the comparer runs.
+    """
+    from check_source.RecheckWindow import due_projects
+
+    if retry:
+        projects = Storage.list_eligible_projects(
+            "source_check-error",
+            num_rows,
+            start_row,
+            start_drpid,
+            include_errored=True,
+        )
+        for project in projects:
+            project["_retry_base_status"] = "updated_inventory"
+        return projects
+    projects = Storage.list_eligible_projects(
+        "updated_inventory",
+        None,
+        start_row,
+        start_drpid,
+    )
+    if not ids:
+        projects = due_projects(projects)
+        if num_rows is not None:
+            projects = projects[:num_rows]
+    return projects
 
 
 def _filter_by_ids(
@@ -828,6 +874,14 @@ class Orchestrator:
                 ]
                 if not ids and num_rows is not None:
                     projects = projects[:num_rows]
+            elif module == "check_source":
+                projects = _check_source_projects(
+                    num_rows=None if ids else num_rows,
+                    start_row=None if ids else start_row,
+                    start_drpid=None if ids else start_drpid,
+                    retry=retry,
+                    ids=ids,
+                )
             elif module == "verify_upload":
                 if retry:
                     projects = _list_by_base_status(
