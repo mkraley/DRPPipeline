@@ -99,7 +99,7 @@ def _diff_against_snapshot(
         if prior is None:
             continue
         if _snapshot_file_changed(item, prior, download_date):
-            changed.append(item)
+            changed.append(_remember_prior(item, prior.size_bytes, prior, download_date))
         elif _snapshot_unverified(item, prior):
             unverified.append(name)
     return added, changed, deleted, unverified
@@ -144,7 +144,7 @@ def _diff_against_published(
             continue
         published_size = published_files[item.relative_path]
         if _published_file_changed(item, published_size, download_date):
-            changed.append(item)
+            changed.append(_remember_published(item, published_size, download_date))
         elif _published_unverified(item, published_size):
             unverified.append(item.relative_path)
     deleted = sorted(
@@ -164,6 +164,46 @@ def _published_file_changed(
     if _size_differs(item, published_size):
         return True
     return _modified_after(item.last_modified, download_date)
+
+
+def _remember_published(
+    item: CatalogFile,
+    published_size: int | None,
+    download_date: str,
+) -> CatalogFile:
+    """Copy a changed file with the DataLumos size and original download date."""
+    return _with_comparison(item, published_size, download_date, "download")
+
+
+def _remember_prior(
+    item: CatalogFile,
+    prior_size: int | None,
+    prior: SnapshotFile,
+    download_date: str,
+) -> CatalogFile:
+    """Copy a changed file with the previous snapshot size and date."""
+    if prior.last_modified:
+        return _with_comparison(item, prior_size, prior.last_modified, "previous")
+    return _with_comparison(item, prior_size, download_date, "download")
+
+
+def _with_comparison(
+    item: CatalogFile,
+    prior_size: int | None,
+    prior_modified: str | None,
+    baseline: str,
+) -> CatalogFile:
+    """Return a copy that remembers what this file was compared against."""
+    return CatalogFile(
+        relative_path=item.relative_path,
+        source_url=item.source_url,
+        size_bytes=item.size_bytes,
+        last_modified=item.last_modified,
+        size_comparable=item.size_comparable,
+        prior_size_bytes=prior_size,
+        prior_modified=prior_modified,
+        modified_baseline=baseline,
+    )
 
 
 def _size_differs(item: CatalogFile, other_size: int | None) -> bool:

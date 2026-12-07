@@ -62,6 +62,28 @@ class TestCatalogDiff(unittest.TestCase):
             "2026-05-26",
         )
         self.assertEqual(report.changed[0].relative_path, "data.zip")
+        self.assertIn("length changed from 500 to 1000", report.change_notes()[0])
+
+    def test_snapshot_mod_date_names_the_previous_date(self) -> None:
+        """A later check compares the new mod date with the stored one."""
+        dated = CatalogFile(
+            "data.zip",
+            "https://example.com/data.zip",
+            1000,
+            last_modified="2026-12-01",
+        )
+        report = diff_catalog(
+            {},
+            {},
+            [dated],
+            {},
+            [SnapshotFile("data.zip", "https://example.com/data.zip", 1000, last_modified="2026-11-12")],
+            "2026-05-26",
+        )
+        self.assertEqual(
+            report.change_notes(),
+            ["data.zip: mod date was 2026-12-01 vs previous mod date of 2026-11-12"],
+        )
 
     def test_size_must_match_exactly(self) -> None:
         """A size inside the old 10 percent band is still a change."""
@@ -74,6 +96,7 @@ class TestCatalogDiff(unittest.TestCase):
             "2026-05-26",
         )
         self.assertEqual(report.changed[0].relative_path, "data.zip")
+        self.assertIn("length changed from 1050 to 1000", report.history_section("V2", "2026-12-07"))
 
     def test_newer_mod_date_changes_an_equal_size(self) -> None:
         """A later modification date is a change when the byte counts match."""
@@ -85,6 +108,10 @@ class TestCatalogDiff(unittest.TestCase):
         )
         report = diff_catalog({}, {}, [dated], {"data.zip": 1000}, [], "2026-05-26")
         self.assertEqual(report.changed[0].relative_path, "data.zip")
+        self.assertEqual(
+            report.change_notes(),
+            ["data.zip: mod date was 2026-11-12 vs last download date of 2026-05-26"],
+        )
 
     def test_html_download_ignores_size(self) -> None:
         """An HTML file saved as PDF is not changed just because sizes differ."""

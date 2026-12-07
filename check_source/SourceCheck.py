@@ -152,3 +152,5 @@ class SourceCheck:
             store_snapshot(drpid, report)
         Storage.update_record(drpid, status_values(report, checked_at, folder))
         Logger.info("DRPID %s: %s", drpid, outcome_message(report))
+        for note in report.change_notes():
+            Logger.info("DRPID %s: changed %s", drpid, note)

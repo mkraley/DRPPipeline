@@ -16,6 +16,9 @@ class CatalogFile:
     size_bytes: int | None = None
     last_modified: str | None = None
     size_comparable: bool = True
+    prior_size_bytes: int | None = None
+    prior_modified: str | None = None
+    modified_baseline: str = "download"
 
 
 @dataclass
@@ -55,9 +58,20 @@ class ChangeReport:
         lines = [header, ""]
         lines.extend(_file_lines("Added", [item.relative_path for item in self.added]))
         lines.extend(_file_lines("Deleted", self.deleted))
-        lines.extend(_file_lines("Changed", [item.relative_path for item in self.changed]))
+        lines.extend(_changed_lines(self.changed))
         lines.extend(_metadata_lines(self.metadata_before, self.metadata_after))
         return "\n".join(lines).rstrip() + "\n"
+
+    def change_notes(self) -> list[str]:
+        """Return one log line per changed file, with size and date comparisons."""
+        notes: list[str] = []
+        for item in self.changed:
+            details = _change_details(item)
+            if details:
+                notes.append(f"{item.relative_path}: {'; '.join(details)}")
+            else:
+                notes.append(item.relative_path)
+        return notes
 
 
 def _metadata_lines(before: dict[str, str], after: dict[str, str]) -> list[str]:
@@ -70,6 +84,43 @@ def _metadata_lines(before: dict[str, str], after: dict[str, str]) -> list[str]:
     if lines:
         lines.append("")
     return lines
+
+
+def _changed_lines(items: list[CatalogFile]) -> list[str]:
+    """Format changed files with the size and date comparison that flagged them."""
+    if not items:
+        return []
+    lines = ["Changed:"]
+    for item in items:
+        lines.append(f"  {item.relative_path}")
+        lines.extend(f"    {detail}" for detail in _change_details(item))
+    lines.append("")
+    return lines
+
+
+def _change_details(item: CatalogFile) -> list[str]:
+    """Return the length and modification-date sentences for one changed file."""
+    details: list[str] = []
+    if (
+        item.size_comparable
+        and item.size_bytes is not None
+        and item.prior_size_bytes is not None
+        and item.size_bytes != item.prior_size_bytes
+    ):
+        details.append(f"length changed from {item.prior_size_bytes} to {item.size_bytes}")
+    if _date_is_later(item.last_modified, item.prior_modified):
+        label = "previous mod date" if item.modified_baseline == "previous" else "last download date"
+        details.append(
+            f"mod date was {item.last_modified[:10]} vs {label} of {item.prior_modified[:10]}"
+        )
+    return details
+
+
+def _date_is_later(modified: str | None, baseline: str | None) -> bool:
+    """Return True when both dates are present and the file date is later."""
+    if not modified or not baseline:
+        return False
+    return modified[:10] > baseline[:10]
 
 
 def _file_lines(label: str, names: list[str]) -> list[str]:
