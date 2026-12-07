@@ -4,6 +4,7 @@ Write a source-check report to SQLite and the project folder.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -14,17 +15,28 @@ from storage.SourceSnapshotStore import SnapshotFile, SourceSnapshotStore
 from utils.Args import Args
 from utils.file_utils import create_output_folder
 
-_REPORT_NAME = "source_changes.txt"
+_REPORT_NAME = "Update History.txt"
+_VERSION_IN_URL = re.compile(r"/version/V(\d+)", re.IGNORECASE)
+_VERSION_IN_HISTORY = re.compile(r"^Changes in V(\d+)\b", re.MULTILINE)
 
 
-def clear_report(drpid: int) -> None:
-    """Remove a stored report so an unchanged project has no source_changes row."""
-    SourceChangeStore(sqlite_connection()).delete(drpid)
+def discard_obsolete_report(drpid: int) -> None:
+    """Remove a pre-history report. A real Update History row is left in place."""
+    store = SourceChangeStore(sqlite_connection())
+    existing = store.get(drpid)
+    if existing is None or _VERSION_IN_HISTORY.search(existing.report_text):
+        return
+    store.delete(drpid)
 
 
-def store_report(drpid: int, report: ChangeReport, checked_at: str) -> None:
-    """Replace the source_changes row for this project."""
-    SourceChangeStore(sqlite_connection()).replace(
+def store_report(drpid: int, report: ChangeReport, checked_at: str, published_url: str) -> str:
+    """Append this check to the Update History and return the full text."""
+    store = SourceChangeStore(sqlite_connection())
+    prior = _history_text(store.get(drpid))
+    version = next_history_version(published_url, prior)
+    section = report.history_section(version, checked_at)
+    text = f"{prior.rstrip()}\n\n{section}" if prior.strip() else section
+    store.replace(
         SourceChangeRow(
             drpid=drpid,
             page_gone=report.page_gone,
@@ -33,10 +45,11 @@ def store_report(drpid: int, report: ChangeReport, checked_at: str) -> None:
             added=[_file_dict(item) for item in report.added],
             changed=[_file_dict(item) for item in report.changed],
             deleted=list(report.deleted),
-            report_text=report.render(),
+            report_text=text,
             checked_at=checked_at,
         )
     )
+    return text
 
 
 def store_snapshot(drpid: int, report: ChangeReport) -> None:
@@ -55,8 +68,15 @@ def store_snapshot(drpid: int, report: ChangeReport) -> None:
     )
 
 
+def next_history_version(published_url: str, existing_text: str) -> str:
+    """Return the next ``V`` number after the published URL and any saved sections."""
+    published = _version_number(published_url)
+    mentioned = [int(value) for value in _VERSION_IN_HISTORY.findall(existing_text or "")]
+    return f"V{max([published, *mentioned]) + 1}"
+
+
 def write_report_file(drpid: int, text: str) -> Path | None:
-    """Recreate the project folder and write ``source_changes.txt``."""
+    """Recreate the project folder and write ``Update History.txt``."""
     folder = create_output_folder(Path(Args.base_output_dir), drpid, recreate=True)
     if folder is None:
         return None
@@ -117,6 +137,21 @@ def _difference_counts(report: ChangeReport) -> list[str]:
         "deleted": len(report.deleted),
     }
     return [f"{name} {count}" for name, count in counts.items() if count]
+
+
+def _history_text(existing: SourceChangeRow | None) -> str:
+    """Return saved history, ignoring a report written before this file format."""
+    if existing is None or not _VERSION_IN_HISTORY.search(existing.report_text):
+        return ""
+    return existing.report_text
+
+
+def _version_number(url: str) -> int:
+    """Return the published version number, or 1 when the URL has none."""
+    match = _VERSION_IN_URL.search(url or "")
+    if match is None:
+        return 1
+    return int(match.group(1))
 
 
 def _file_dict(item: Any) -> dict[str, Any]:

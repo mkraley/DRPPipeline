@@ -12,7 +12,7 @@ from typing import Any, Callable
 from check_source.ChangeReport import ChangeReport
 from check_source.SourceCheckFactory import SourceComparerNotImplemented, create_comparer
 from check_source.SourceCheckPersist import (
-    clear_report,
+    discard_obsolete_report,
     outcome_message,
     snapshots,
     status_values,
@@ -123,8 +123,8 @@ class SourceCheck:
         self._save_changes(drpid, report, checked_at)
 
     def _save_unchanged(self, drpid: int, report: ChangeReport, checked_at: str) -> None:
-        """Stamp the check time and snapshot, and drop any previous report."""
-        clear_report(drpid)
+        """Stamp the check time and snapshot. Keep an existing Update History."""
+        discard_obsolete_report(drpid)
         store_snapshot(drpid, report)
         Storage.update_record(
             drpid,
@@ -137,13 +137,14 @@ class SourceCheck:
         Logger.info("DRPID %s: %s", drpid, outcome_message(report))
 
     def _save_changes(self, drpid: int, report: ChangeReport, checked_at: str) -> None:
-        """Store the report, refresh the snapshot, and set status."""
-        store_report(drpid, report, checked_at)
-        folder = write_report_file(drpid, report.render())
+        """Append this check to Update History, refresh the snapshot, and set status."""
+        record = Storage.get(drpid) or {}
+        text = store_report(drpid, report, checked_at, str(record.get("published_url") or ""))
+        folder = write_report_file(drpid, text)
         if folder is None:
             record_error(
                 drpid,
-                f"DRPID {drpid}: could not write source_changes.txt",
+                f"DRPID {drpid}: could not write Update History.txt",
                 status_value=STATUS_CHECK_ERROR,
             )
             return

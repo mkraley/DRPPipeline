@@ -54,7 +54,7 @@ class TestSourceCheck(unittest.TestCase):
             {
                 "status": "updated_inventory",
                 "title": "Old",
-                "published_url": "https://www.datalumos.org/example",
+                "published_url": "https://www.datalumos.org/datalumos/project/1/version/V1/view",
                 "download_date": "2026-05-26",
             },
         )
@@ -81,7 +81,8 @@ class TestSourceCheck(unittest.TestCase):
         self.assertEqual(stored["status"], "source_changed")
         self.assertIn("last_source_check", stored)
         folder = Path(stored["folder_path"])
-        text = (folder / "source_changes.txt").read_text(encoding="utf-8-sig")
+        text = (folder / "Update History.txt").read_text(encoding="utf-8-sig")
+        self.assertRegex(text, r"Changes in V2 \d{4}-\d{2}-\d{2}")
         self.assertIn("Old", text)
         self.assertIn("New", text)
         saved = SourceChangeStore(_connection()).get(self.drpid)
@@ -107,19 +108,40 @@ class TestSourceCheck(unittest.TestCase):
         folders = [path for path in self.temp.iterdir() if path.is_dir()]
         self.assertEqual(folders, [])
 
-    def test_no_changes_removes_an_old_report(self) -> None:
-        """A later clean check deletes the source_changes row from an earlier difference."""
+    def test_second_change_appends_the_next_version(self) -> None:
+        """Each check that finds a difference adds a header for the next version."""
+        first = ChangeReport(
+            added=[CatalogFile("a.csv", "https://example.com/a.csv", 1)],
+            catalog_files=[CatalogFile("a.csv", "https://example.com/a.csv", 1)],
+        )
+        second = ChangeReport(
+            deleted=["a.csv"],
+            changed=[CatalogFile("b.csv", "https://example.com/b.csv", 2)],
+            catalog_files=[CatalogFile("b.csv", "https://example.com/b.csv", 2)],
+        )
+        SourceCheck(_Comparer(first), published_reader=lambda _record: {}).run(self.drpid)
+        SourceCheck(_Comparer(second), published_reader=lambda _record: {}).run(self.drpid)
+        stored = Storage.get(self.drpid)
+        assert stored is not None
+        text = (Path(stored["folder_path"]) / "Update History.txt").read_text(encoding="utf-8-sig")
+        self.assertLess(text.index("Changes in V2"), text.index("Changes in V3"))
+        self.assertIn("Added:\n  a.csv", text)
+        self.assertLess(text.index("Deleted:\n  a.csv"), text.index("Changed:\n  b.csv"))
+
+    def test_later_clean_check_keeps_update_history(self) -> None:
+        """A later check with no differences does not append or erase the history."""
         changed = ChangeReport(
-            metadata_before={"title": "Old"},
-            metadata_after={"title": "New"},
-            catalog_files=[CatalogFile("data.zip", "https://example.com/data.zip", 10)],
+            added=[CatalogFile("a.csv", "https://example.com/a.csv", 1)],
+            catalog_files=[CatalogFile("a.csv", "https://example.com/a.csv", 1)],
         )
         SourceCheck(_Comparer(changed), published_reader=lambda _record: {}).run(self.drpid)
         clean = ChangeReport(
-            catalog_files=[CatalogFile("data.zip", "https://example.com/data.zip", 10)],
+            catalog_files=[CatalogFile("a.csv", "https://example.com/a.csv", 1)],
         )
         SourceCheck(_Comparer(clean), published_reader=lambda _record: {}).run(self.drpid)
-        self.assertIsNone(SourceChangeStore(_connection()).get(self.drpid))
+        saved = SourceChangeStore(_connection()).get(self.drpid)
+        assert saved is not None
+        self.assertEqual(saved.report_text.count("Changes in V"), 1)
         stored = Storage.get(self.drpid)
         assert stored is not None
         self.assertEqual(stored["status"], "updated_inventory")

@@ -40,19 +40,23 @@ class ChangeReport:
             return True
         return False
 
-    def render(self) -> str:
-        """Return the text written to ``source_changes.txt``."""
-        lines = ["Source check", ""]
+    def history_section(self, version: str, checked_at: str) -> str:
+        """
+        Return one block appended to ``Update History.txt``.
+
+        Args:
+            version: DataLumos version this check will become, such as ``V2``.
+            checked_at: Check time, ``YYYY-MM-DD HH:MM:SS``. The date is used.
+        """
+        header = f"Changes in {version} {checked_at[:10]}"
         if self.page_gone:
-            lines.append(f"Catalog page unavailable: {self.unavailable_reason}")
-            return "\n".join(lines) + "\n"
-        lines.extend(_metadata_lines(self.metadata_before, self.metadata_after))
+            reason = self.unavailable_reason or "catalog page unavailable"
+            return f"{header}\nCatalog page unavailable: {reason}\n"
+        lines = [header, ""]
         lines.extend(_file_lines("Added", [item.relative_path for item in self.added]))
-        lines.extend(_file_lines("Changed", [item.relative_path for item in self.changed]))
         lines.extend(_file_lines("Deleted", self.deleted))
-        lines.extend(_file_lines("Not byte-verified", self.unverified))
-        if not self.has_changes():
-            lines.append("No differences.")
+        lines.extend(_file_lines("Changed", [item.relative_path for item in self.changed]))
+        lines.extend(_metadata_lines(self.metadata_before, self.metadata_after))
         return "\n".join(lines).rstrip() + "\n"
 
 
