@@ -491,12 +491,18 @@ class _BatchStats:
     module: str
     counter: _BatchLevelCounter
     projects_completed: int = 0
+    projects_changed: int = 0
     started_at: float = field(default_factory=time.perf_counter)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def note_project_finished(self) -> None:
         with self._lock:
             self.projects_completed += 1
+
+    def note_project_changed(self) -> None:
+        """Count one source-check project whose catalog differed."""
+        with self._lock:
+            self.projects_changed += 1
 
     def elapsed_seconds(self) -> float:
         """Wall time since this batch started."""
@@ -610,9 +616,28 @@ def _log_batch_summary(stats: _BatchStats, elapsed: float) -> None:
     avg_str = _format_duration(elapsed / completed) if completed else "n/a"
     Logger.info(
         f"Orchestrator batch summary module={stats.module!r} "
-        f"completed={completed} errors={errors} warnings={warnings} "
+        f"{_summary_counts(stats)} "
         f"elapsed={_format_duration(elapsed)} avg_per_project={avg_str}"
     )
+
+
+def _summary_counts(stats: _BatchStats) -> str:
+    """Return completed, errors, and warnings, plus changed for source check."""
+    parts = [f"completed={stats.projects_completed}"]
+    if stats.module == "check_source":
+        parts.append(f"changed={stats.projects_changed}")
+    parts.append(f"errors={stats.counter.errors}")
+    parts.append(f"warnings={stats.counter.warnings}")
+    return " ".join(parts)
+
+
+def _note_check_source_change(module: str, drpid: int, batch: _BatchStats) -> None:
+    """Count a source check whose project status is now source_changed."""
+    if module != "check_source":
+        return
+    record = Storage.get(drpid) or {}
+    if record.get("status") == "source_changed":
+        batch.note_project_changed()
 
 
 def _batch_finish_status(exc: BaseException | None) -> str:
@@ -693,13 +718,15 @@ def _orchestration_batch(
         Logger.get_logger().removeFilter(counter)
         _log_batch_summary(stats, time.perf_counter() - start)
         if track:
-            _run_status_safe(
-                RunStatus.finish,
-                completed=stats.projects_completed,
-                errors=stats.counter.errors,
-                warnings=stats.counter.warnings,
-                status=_batch_finish_status(caught),
-            )
+            finish_kwargs: dict[str, Any] = {
+                "completed": stats.projects_completed,
+                "errors": stats.counter.errors,
+                "warnings": stats.counter.warnings,
+                "status": _batch_finish_status(caught),
+            }
+            if stats.module == "check_source":
+                finish_kwargs["changed"] = stats.projects_changed
+            _run_status_safe(RunStatus.finish, **finish_kwargs)
 
 
 class Orchestrator:
@@ -984,6 +1011,7 @@ class Orchestrator:
                             _record_dashboard_project(
                                 drpid, time.perf_counter() - started
                             )
+                            _note_check_source_change(module, drpid, batch)
                         batch.note_project_finished()
                         Logger.info(
                             f"Orchestrator finished project module={module!r} DRPID={drpid}"
@@ -1033,6 +1061,7 @@ class Orchestrator:
                                     _record_dashboard_project(
                                         drpid, time.perf_counter() - started
                                     )
+                                    _note_check_source_change(module, drpid, batch)
                                     batch.note_project_finished()
                                     Logger.info(
                                         f"Orchestrator finished project module={module!r} "

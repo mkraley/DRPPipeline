@@ -73,7 +73,7 @@ class UsfsSourceCheck:
             raise RuntimeError(f"Failed to fetch USFS catalog page (status={status}): {source_url}")
         meta_html = self._fetch_metadata(source_url)
         fresh = metadata_from_pages(html, meta_html, source_url)
-        files = self._with_probes(publication_files(html, source_url), snapshot)
+        files = self._with_probes(publication_files(html, source_url))
         return diff_catalog(
             _stored_metadata(record),
             fresh,
@@ -93,29 +93,9 @@ class UsfsSourceCheck:
             raise RuntimeError(f"Failed to fetch USFS metadata page (status={status}): {url}")
         return html
 
-    def _with_probes(
-        self,
-        files: list[CatalogFile],
-        snapshot: list[SnapshotFile],
-    ) -> list[CatalogFile]:
-        """HEAD files whose catalog page did not give a comparable size."""
-        previous = {item.relative_path: item for item in snapshot}
-        probed: list[CatalogFile] = []
-        for item in files:
-            if not _needs_probe(item, previous.get(item.relative_path)):
-                probed.append(item)
-                continue
-            length, modified = self._probe(item.source_url)
-            probed.append(
-                CatalogFile(
-                    relative_path=item.relative_path,
-                    source_url=item.source_url,
-                    size_bytes=item.size_bytes if item.size_bytes is not None else length,
-                    last_modified=modified,
-                    size_comparable=item.size_comparable,
-                )
-            )
-        return probed
+    def _with_probes(self, files: list[CatalogFile]) -> list[CatalogFile]:
+        """HEAD each comparable file so its modification date can be checked."""
+        return [_with_mod_date(item, self._probe) for item in files]
 
 
     def _fetch_with_browser(self, url: str) -> tuple[int, str, bool]:
@@ -148,10 +128,17 @@ def _stored_metadata(record: dict[str, Any]) -> dict[str, str]:
     return {key: str(record.get(key) or "") for key in keys}
 
 
-def _needs_probe(item: CatalogFile, prior: SnapshotFile | None) -> bool:
-    """Return True when HEAD might distinguish a file the catalog size cannot."""
-    if not item.size_comparable or item.size_bytes is not None:
-        return False
-    if prior is not None and prior.size_bytes is not None:
-        return False
-    return True
+def _with_mod_date(item: CatalogFile, probe: FileProbe) -> CatalogFile:
+    """Return the file with Last-Modified filled in when the server sends one."""
+    if not item.size_comparable or not item.source_url:
+        return item
+    length, modified = probe(item.source_url)
+    if item.size_bytes is not None and not modified:
+        return item
+    return CatalogFile(
+        relative_path=item.relative_path,
+        source_url=item.source_url,
+        size_bytes=item.size_bytes if item.size_bytes is not None else length,
+        last_modified=modified or item.last_modified,
+        size_comparable=item.size_comparable,
+    )

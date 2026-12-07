@@ -270,6 +270,7 @@
           : "";
         const errors = Number(r.errors || 0);
         const warnings = Number(r.warnings || 0);
+        const changed = r.changed == null ? "" : ` changed=${esc(r.changed)}`;
         const termId = r.terminal_pid || r.pid;
         const pyPid =
           r.terminal_pid && r.pid && r.terminal_pid !== r.pid
@@ -289,7 +290,7 @@
                 <div class="row muted">
                   <span>started ${esc(formatStart(r.started_at))}</span>
                   ${ended}
-                  <span>errors=${esc(errors)} warnings=${esc(warnings)}</span>
+                  <span>errors=${esc(errors)}${changed} warnings=${esc(warnings)}</span>
                 </div>
                 <div class="progress">${esc(r.progress_line || "")}</div>
               </div>

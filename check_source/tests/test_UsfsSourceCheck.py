@@ -51,6 +51,31 @@ class TestUsfsSourceCheck(unittest.TestCase):
         self.assertEqual(report.changed, [])
         self.assertTrue(all(not url.endswith("data.zip") for url in downloads))
 
+    def test_probe_date_marks_a_same_size_file_changed(self) -> None:
+        """HEAD Last-Modified is used even when the catalog already lists a size."""
+        probed: list[str] = []
+
+        def probe(url: str) -> tuple[int | None, str | None]:
+            probed.append(url)
+            return None, "2026-11-12"
+
+        report = UsfsSourceCheck(
+            fetch_page=lambda url: (200, "<html></html>" if url.endswith(".html") else _DETAIL, False),
+            probe=probe,
+        ).compare(
+            {
+                "source_url": _SOURCE,
+                "title": "Forest inventory",
+                "summary": "Plot measurements.",
+                "keywords": "forest",
+                "download_date": "2026-05-26",
+            },
+            {"data.zip": 1024},
+            [],
+        )
+        self.assertEqual(report.changed[0].relative_path, "data.zip")
+        self.assertTrue(probed)
+
     def test_missing_catalog_page(self) -> None:
         """HTTP 404 is a gone catalog page."""
         report = UsfsSourceCheck(

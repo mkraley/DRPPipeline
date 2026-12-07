@@ -208,6 +208,7 @@ class RunStatus:
         errors: int,
         warnings: int,
         status: str,
+        changed: int | None = None,
     ) -> None:
         """
         Mark the active run finished and persist final counters.
@@ -217,6 +218,8 @@ class RunStatus:
             errors: Batch-level error count.
             warnings: Batch-level warning count.
             status: ``completed``, ``stopped``, or ``failed``.
+            changed: Source-check projects whose catalog differed.
+                Omitted for every other module.
         """
         with cls._lock:
             if not cls._path or not cls._data:
@@ -224,6 +227,8 @@ class RunStatus:
             cls._data["completed"] = int(completed)
             cls._data["errors"] = int(errors)
             cls._data["warnings"] = int(warnings)
+            if changed is not None:
+                cls._data["changed"] = int(changed)
             cls._data["status"] = status
             cls._data["ended_at"] = datetime.now().isoformat(timespec="seconds")
             cls._write_unlocked(cls._path, cls._data)

@@ -9,7 +9,6 @@ from pathlib import Path
 from check_source.ChangeReport import CatalogFile, ChangeReport
 from collectors.PlannedFile import is_generated_sidecar
 from storage.SourceSnapshotStore import SnapshotFile
-from verify.DatalumosViewFileStats import sizes_within_tolerance
 
 
 def diff_catalog(
@@ -23,8 +22,10 @@ def diff_catalog(
     """
     Build a change report from the catalog listing and the previous baseline.
 
-    The first check, when ``snapshot`` is empty, compares file names and sizes
-    to ``published_files``. Later checks compare the catalog to ``snapshot``.
+    The first check, when ``snapshot`` is empty, compares file names and exact
+    sizes to ``published_files``. Later checks compare the catalog to
+    ``snapshot``. A modification date later than the baseline is a change
+    even when the sizes are equal.
 
     Args:
         stored_metadata: Metadata currently in the projects row.
@@ -77,13 +78,14 @@ def _file_changes(
 ) -> tuple[list[CatalogFile], list[CatalogFile], list[str], list[str]]:
     """Return added, changed, deleted, and unverified file names."""
     if snapshot:
-        return _diff_against_snapshot(catalog_files, snapshot)
+        return _diff_against_snapshot(catalog_files, snapshot, download_date)
     return _diff_against_published(catalog_files, published_files, download_date)
 
 
 def _diff_against_snapshot(
     catalog_files: list[CatalogFile],
     snapshot: list[SnapshotFile],
+    download_date: str,
 ) -> tuple[list[CatalogFile], list[CatalogFile], list[str], list[str]]:
     """Compare this catalog list with the file list stored last time."""
     previous = {item.relative_path: item for item in snapshot}
@@ -96,21 +98,25 @@ def _diff_against_snapshot(
         prior = previous.get(name)
         if prior is None:
             continue
-        if _snapshot_file_changed(item, prior):
+        if _snapshot_file_changed(item, prior, download_date):
             changed.append(item)
         elif _snapshot_unverified(item, prior):
             unverified.append(name)
     return added, changed, deleted, unverified
 
 
-def _snapshot_file_changed(item: CatalogFile, prior: SnapshotFile) -> bool:
+def _snapshot_file_changed(
+    item: CatalogFile,
+    prior: SnapshotFile,
+    download_date: str,
+) -> bool:
     """Return True when the catalog reference differs from the stored snapshot."""
     if item.source_url != prior.source_url:
         return True
-    if item.size_comparable and item.size_bytes is not None and prior.size_bytes is not None:
-        if item.size_bytes != prior.size_bytes:
-            return True
-    return _modified_after(item.last_modified, prior.last_modified)
+    if _size_differs(item, prior.size_bytes):
+        return True
+    baseline = prior.last_modified or download_date
+    return _modified_after(item.last_modified, baseline)
 
 
 def _snapshot_unverified(item: CatalogFile, prior: SnapshotFile) -> bool:
@@ -155,14 +161,16 @@ def _published_file_changed(
     download_date: str,
 ) -> bool:
     """Return True when a DataLumos file no longer matches the catalog."""
-    if (
-        item.size_comparable
-        and item.size_bytes is not None
-        and published_size is not None
-        and not sizes_within_tolerance(published_size, item.size_bytes)
-    ):
+    if _size_differs(item, published_size):
         return True
     return _modified_after(item.last_modified, download_date)
+
+
+def _size_differs(item: CatalogFile, other_size: int | None) -> bool:
+    """Return True when both sizes are known and they are not the same byte count."""
+    if not item.size_comparable or item.size_bytes is None or other_size is None:
+        return False
+    return item.size_bytes != other_size
 
 
 def _published_unverified(item: CatalogFile, published_size: int | None) -> bool:

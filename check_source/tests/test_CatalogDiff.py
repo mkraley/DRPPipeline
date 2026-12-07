@@ -63,6 +63,29 @@ class TestCatalogDiff(unittest.TestCase):
         )
         self.assertEqual(report.changed[0].relative_path, "data.zip")
 
+    def test_size_must_match_exactly(self) -> None:
+        """A size inside the old 10 percent band is still a change."""
+        report = diff_catalog(
+            {},
+            {},
+            [_zip()],
+            {"data.zip": 1050},
+            [],
+            "2026-05-26",
+        )
+        self.assertEqual(report.changed[0].relative_path, "data.zip")
+
+    def test_newer_mod_date_changes_an_equal_size(self) -> None:
+        """A later modification date is a change when the byte counts match."""
+        dated = CatalogFile(
+            "data.zip",
+            "https://example.com/data.zip",
+            1000,
+            last_modified="2026-11-12",
+        )
+        report = diff_catalog({}, {}, [dated], {"data.zip": 1000}, [], "2026-05-26")
+        self.assertEqual(report.changed[0].relative_path, "data.zip")
+
     def test_html_download_ignores_size(self) -> None:
         """An HTML file saved as PDF is not changed just because sizes differ."""
         html = CatalogFile(

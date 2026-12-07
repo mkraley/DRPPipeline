@@ -26,6 +26,7 @@ from orchestration.Orchestrator import (
     _format_wall_clock,
     _log_batch_summary,
     _log_orchestrator_progress,
+    _note_check_source_change,
     _merge_project_lists,
     _orchestration_batch,
     _progress_timing_suffix,
@@ -911,8 +912,38 @@ class TestOrchestrator(unittest.TestCase):
         self.assertIn("completed=4", msg)
         self.assertIn("errors=2", msg)
         self.assertIn("warnings=1", msg)
+        self.assertNotIn("changed=", msg)
         self.assertIn("elapsed=40s", msg)
         self.assertIn("avg_per_project=10s", msg)
+
+    @patch("orchestration.Orchestrator.Logger")
+    def test_log_batch_summary_counts_source_changes(self, mock_logger: MagicMock) -> None:
+        """Source check adds a changed tally beside completed, errors, and warnings."""
+        stats = _BatchStats(
+            module="check_source",
+            counter=_BatchLevelCounter(),
+            projects_completed=8,
+            projects_changed=3,
+        )
+        _log_batch_summary(stats, 80.0)
+        msg = mock_logger.info.call_args[0][0]
+        self.assertIn("completed=8 changed=3 errors=0 warnings=0", msg)
+
+    @patch("orchestration.Orchestrator.Storage")
+    def test_note_check_source_change_counts_only_source_changed(
+        self, mock_storage: MagicMock
+    ) -> None:
+        """Only a source_changed row increments the source-check tally."""
+        stats = _BatchStats(module="check_source", counter=_BatchLevelCounter())
+        mock_storage.get.side_effect = [
+            {"status": "source_changed"},
+            {"status": "updated_inventory"},
+            {"status": "source_changed"},
+        ]
+        _note_check_source_change("check_source", 14, stats)
+        _note_check_source_change("check_source", 1, stats)
+        _note_check_source_change("upload", 14, stats)
+        self.assertEqual(stats.projects_changed, 1)
 
     @patch("orchestration.Orchestrator._find_module_class")
     @patch("storage.Storage")

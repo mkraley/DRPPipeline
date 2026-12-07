@@ -97,11 +97,12 @@ class TestRunStatus(unittest.TestCase):
         self.assertEqual(data["last_drpid"], 42)
         self.assertIn("2/5 projects", data["progress_line"])
 
-        RunStatus.finish(completed=5, errors=1, warnings=2, status="completed")
+        RunStatus.finish(completed=5, errors=1, warnings=2, status="completed", changed=3)
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         self.assertEqual(data["status"], "completed")
         self.assertEqual(data["errors"], 1)
         self.assertEqual(data["warnings"], 2)
+        self.assertEqual(data["changed"], 3)
         self.assertIsNotNone(data["ended_at"])
         self.assertIsNone(RunStatus._path)
 
