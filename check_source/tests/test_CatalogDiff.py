@@ -85,6 +85,29 @@ class TestCatalogDiff(unittest.TestCase):
             ["data.zip: mod date was 2026-12-01 vs previous mod date of 2026-11-12"],
         )
 
+    def test_rounded_label_allows_only_its_last_digit(self) -> None:
+        """17.6 MB covers the exact length; 90 KB does not cover a 5 MB file."""
+        same = CatalogFile("data.zip", "https://example.com/data.zip", 18_473_531)
+        quiet = diff_catalog(
+            {},
+            {},
+            [same],
+            {"data.zip": (18_454_937, "17.6 MB")},
+            [],
+            "2026-05-26",
+        )
+        self.assertEqual(quiet.changed, [])
+        grown = CatalogFile("data.zip", "https://example.com/data.zip", 5_485_481)
+        report = diff_catalog(
+            {},
+            {},
+            [grown],
+            {"data.zip": (92_160, "90 KB")},
+            [],
+            "2026-05-26",
+        )
+        self.assertIn("length changed from 92160 to 5485481", report.change_notes()[0])
+
     def test_size_must_match_exactly(self) -> None:
         """A size inside the old 10 percent band is still a change."""
         report = diff_catalog(

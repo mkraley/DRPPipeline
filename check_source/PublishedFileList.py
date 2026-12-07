@@ -9,16 +9,24 @@ from utils.Args import Args
 from verify.DatalumosViewFileStats import DatalumosViewFileStats, set_records_per_page
 
 
-def published_file_sizes(session: DataLumosBrowserSession, view_url: str) -> dict[str, int | None]:
+def published_file_sizes(
+    session: DataLumosBrowserSession,
+    view_url: str,
+) -> dict[str, tuple[int | None, str]]:
     """
-    Open ``view_url`` and return each file name with its size in bytes.
+    Open ``view_url`` and return each file name with its size and display label.
+
+    The view page shows a rounded label such as ``17.6 MB``. The byte count is
+    that label parsed back to bytes, and the label is kept so a later check
+    can allow for that rounding.
 
     Args:
         session: Browser session that can open DataLumos.
         view_url: Public project view URL.
 
     Returns:
-        File name to byte size. A size that did not parse is None.
+        File name to ``(parsed bytes, display label)``. A size that did not
+        parse has bytes None.
 
     Raises:
         RuntimeError: When the view page cannot be read.
@@ -37,4 +45,5 @@ def published_file_sizes(session: DataLumosBrowserSession, view_url: str) -> dic
     stats = DatalumosViewFileStats.from_page(page)
     if stats.error:
         raise RuntimeError(f"Could not read DataLumos files ({stats.error}): {view_url}")
-    return dict(stats.file_bytes)
+    labels = dict(stats.size_labels)
+    return {name: (size, labels.get(name, "")) for name, size in stats.file_bytes}

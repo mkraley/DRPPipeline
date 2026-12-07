@@ -218,6 +218,7 @@ class DatalumosViewFileStats:
     total_bytes: int = 0
     file_names: Tuple[str, ...] = ()
     file_bytes: Tuple[Tuple[str, Optional[int]], ...] = ()
+    size_labels: Tuple[Tuple[str, str], ...] = ()
     error: Optional[str] = None
 
     @classmethod
@@ -324,6 +325,7 @@ def _stats_including_view_folders(
     """Sum files at this level and recurse into folder rows."""
     names, sizes, folders = _split_view_entries(entries)
     pairs = _named_bytes(names, sizes)
+    labels = list(zip(names, sizes))
     total = 0 if not sizes else sum_sizes_text(sizes)
     if sizes and total is None:
         return DatalumosViewFileStats(
@@ -337,6 +339,7 @@ def _stats_including_view_folders(
     bytes_total = int(total or 0)
     all_names = list(names)
     all_pairs = list(pairs)
+    all_labels = list(labels)
     for folder_name, href in folders:
         nested = _read_published_folder(page, folder_name, href, depth)
         if nested.error:
@@ -345,11 +348,13 @@ def _stats_including_view_folders(
         bytes_total += nested.total_bytes
         all_names.extend(nested.file_names)
         all_pairs.extend(nested.file_bytes)
+        all_labels.extend(nested.size_labels)
     return DatalumosViewFileStats(
         file_count=count,
         total_bytes=bytes_total,
         file_names=tuple(all_names),
         file_bytes=tuple(all_pairs),
+        size_labels=tuple(all_labels),
     )
 
 

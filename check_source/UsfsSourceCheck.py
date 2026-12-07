@@ -129,16 +129,16 @@ def _stored_metadata(record: dict[str, Any]) -> dict[str, str]:
 
 
 def _with_mod_date(item: CatalogFile, probe: FileProbe) -> CatalogFile:
-    """Return the file with Last-Modified filled in when the server sends one."""
+    """Use the server's Content-Length and Last-Modified when it sends them."""
     if not item.size_comparable or not item.source_url:
         return item
     length, modified = probe(item.source_url)
-    if item.size_bytes is not None and not modified:
+    if length is None and not modified:
         return item
     return CatalogFile(
         relative_path=item.relative_path,
         source_url=item.source_url,
-        size_bytes=item.size_bytes if item.size_bytes is not None else length,
+        size_bytes=length if length is not None else item.size_bytes,
         last_modified=modified or item.last_modified,
         size_comparable=item.size_comparable,
     )

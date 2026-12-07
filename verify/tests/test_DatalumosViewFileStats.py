@@ -93,6 +93,7 @@ class TestDatalumosViewFileStats(unittest.TestCase):
         self.assertEqual(stats.total_bytes, 2048)
         self.assertEqual(stats.file_names, ("a.csv", "b.csv"))
         self.assertEqual(stats.file_bytes, (("a.csv", 1024), ("b.csv", 1024)))
+        self.assertEqual(stats.size_labels, (("a.csv", "1.0 KB"), ("b.csv", "1.0 KB")))
 
     @patch("verify.DatalumosViewFileStats.set_records_per_page", return_value=True)
     def test_from_page_counts_files_inside_folders(

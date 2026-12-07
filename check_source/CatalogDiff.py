@@ -4,28 +4,43 @@ Compare stored project metadata and files with a fresh catalog listing.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from check_source.ChangeReport import CatalogFile, ChangeReport
 from collectors.PlannedFile import is_generated_sidecar
 from storage.SourceSnapshotStore import SnapshotFile
 
+_LABEL_RE = re.compile(
+    r"^\s*[\d,]+(?:\.(\d+))?\s*(BYTES?|KB|MB|GB|TB|B)\s*$",
+    re.IGNORECASE,
+)
+_LABEL_UNIT = {
+    "B": 1,
+    "KB": 1024,
+    "MB": 1024**2,
+    "GB": 1024**3,
+    "TB": 1024**4,
+}
+PublishedValue = int | None | tuple[int | None, str]
+
 
 def diff_catalog(
     stored_metadata: dict[str, str],
     fresh_metadata: dict[str, str],
     catalog_files: list[CatalogFile],
-    published_files: dict[str, int | None],
+    published_files: dict[str, PublishedValue],
     snapshot: list[SnapshotFile],
     download_date: str,
 ) -> ChangeReport:
     """
     Build a change report from the catalog listing and the previous baseline.
 
-    The first check, when ``snapshot`` is empty, compares file names and exact
-    sizes to ``published_files``. Later checks compare the catalog to
-    ``snapshot``. A modification date later than the baseline is a change
-    even when the sizes are equal.
+    The first check, when ``snapshot`` is empty, compares file names to the
+    DataLumos listing. A Content-Length may differ from a rounded label such
+    as ``17.6 MB`` by up to half of that label's last digit. Later checks
+    compare exact stored lengths. A modification date later than the baseline
+    is a change even when the sizes agree.
 
     Args:
         stored_metadata: Metadata currently in the projects row.
@@ -72,7 +87,7 @@ def _metadata_changes(
 
 def _file_changes(
     catalog_files: list[CatalogFile],
-    published_files: dict[str, int | None],
+    published_files: dict[str, PublishedValue],
     snapshot: list[SnapshotFile],
     download_date: str,
 ) -> tuple[list[CatalogFile], list[CatalogFile], list[str], list[str]]:
@@ -113,7 +128,7 @@ def _snapshot_file_changed(
     """Return True when the catalog reference differs from the stored snapshot."""
     if item.source_url != prior.source_url:
         return True
-    if _size_differs(item, prior.size_bytes):
+    if _size_differs(item, prior.size_bytes, ""):
         return True
     baseline = prior.last_modified or download_date
     return _modified_after(item.last_modified, baseline)
@@ -130,7 +145,7 @@ def _snapshot_unverified(item: CatalogFile, prior: SnapshotFile) -> bool:
 
 def _diff_against_published(
     catalog_files: list[CatalogFile],
-    published_files: dict[str, int | None],
+    published_files: dict[str, PublishedValue],
     download_date: str,
 ) -> tuple[list[CatalogFile], list[CatalogFile], list[str], list[str]]:
     """First check: compare the catalog with the files on DataLumos."""
@@ -142,8 +157,8 @@ def _diff_against_published(
         if item.relative_path not in published_files:
             added.append(item)
             continue
-        published_size = published_files[item.relative_path]
-        if _published_file_changed(item, published_size, download_date):
+        published_size, label = _published_parts(published_files[item.relative_path])
+        if _published_file_changed(item, published_size, label, download_date):
             changed.append(_remember_published(item, published_size, download_date))
         elif _published_unverified(item, published_size):
             unverified.append(item.relative_path)
@@ -158,12 +173,21 @@ def _diff_against_published(
 def _published_file_changed(
     item: CatalogFile,
     published_size: int | None,
+    label: str,
     download_date: str,
 ) -> bool:
     """Return True when a DataLumos file no longer matches the catalog."""
-    if _size_differs(item, published_size):
+    if _size_differs(item, published_size, label):
         return True
     return _modified_after(item.last_modified, download_date)
+
+
+def _published_parts(value: PublishedValue) -> tuple[int | None, str]:
+    """Return parsed bytes and the display label, which may be empty."""
+    if isinstance(value, tuple):
+        size, label = value
+        return size, label
+    return value, ""
 
 
 def _remember_published(
@@ -206,11 +230,30 @@ def _with_comparison(
     )
 
 
-def _size_differs(item: CatalogFile, other_size: int | None) -> bool:
-    """Return True when both sizes are known and they are not the same byte count."""
+def _size_differs(item: CatalogFile, other_size: int | None, label: str) -> bool:
+    """Return True when both sizes are known and the difference is outside the label."""
     if not item.size_comparable or item.size_bytes is None or other_size is None:
         return False
-    return item.size_bytes != other_size
+    if item.size_bytes == other_size:
+        return False
+    allowance = _label_half_step(label)
+    if allowance is None:
+        return True
+    return abs(item.size_bytes - other_size) > allowance
+
+
+def _label_half_step(label: str) -> float | None:
+    """Return half of one unit in the label's last displayed digit, in bytes."""
+    match = _LABEL_RE.match(label.strip())
+    if match is None:
+        return None
+    decimals = match.group(1) or ""
+    unit = match.group(2).upper()
+    if unit.startswith("BYTE"):
+        unit = "B"
+    multiplier = _LABEL_UNIT[unit]
+    step = multiplier / (10 ** len(decimals)) if decimals else float(multiplier)
+    return step / 2
 
 
 def _published_unverified(item: CatalogFile, published_size: int | None) -> bool:
