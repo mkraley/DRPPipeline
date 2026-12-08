@@ -76,6 +76,20 @@ class TestUsfsSourceCheck(unittest.TestCase):
         self.assertEqual(report.changed[0].relative_path, "data.zip")
         self.assertTrue(probed)
 
+    def test_maintenance_page_is_not_a_file_deletion(self) -> None:
+        """A maintenance notice is a failed check, not an empty file list."""
+        html = "<html><body>Database currently under maintenance. Please try again later.</body></html>"
+        with self.assertRaises(RuntimeError) as caught:
+            UsfsSourceCheck(
+                fetch_page=lambda _url: (200, html, False),
+                probe=lambda _url: (None, None),
+            ).compare(
+                {"source_url": _SOURCE, "title": "Forest inventory"},
+                {"data.zip": 1024},
+                [],
+            )
+        self.assertIn("maintenance", str(caught.exception).lower())
+
     def test_missing_catalog_page(self) -> None:
         """HTTP 404 is a gone catalog page."""
         report = UsfsSourceCheck(

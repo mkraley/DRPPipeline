@@ -12,7 +12,12 @@ from typing import Any
 from check_source.CatalogDiff import diff_catalog
 from check_source.ChangeReport import CatalogFile, ChangeReport
 from check_source.HttpFileProbe import HttpFileProbe
-from check_source.UsfsCatalogRead import metadata_from_pages, metadata_url, publication_files
+from check_source.UsfsCatalogRead import (
+    catalog_page_problem,
+    metadata_from_pages,
+    metadata_url,
+    publication_files,
+)
 from collectors.UsfsPageDownloader import UsfsPageDownloader
 from collectors.UsfsPageFetch import fetch_usfs_page_body
 from storage.SourceSnapshotStore import SnapshotFile
@@ -71,6 +76,9 @@ class UsfsSourceCheck:
             )
         if status != 200 or not html:
             raise RuntimeError(f"Failed to fetch USFS catalog page (status={status}): {source_url}")
+        problem = catalog_page_problem(html)
+        if problem:
+            raise RuntimeError(f"{problem}: {source_url}")
         meta_html = self._fetch_metadata(source_url)
         fresh = metadata_from_pages(html, meta_html, source_url)
         files = self._with_probes(publication_files(html, source_url))

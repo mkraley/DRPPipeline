@@ -33,6 +33,27 @@ _METADATA_KEYS = (
 )
 
 
+def catalog_page_problem(html: str) -> str:
+    """
+    Return why ``html`` is not a usable catalog record.
+
+    A maintenance notice or a page with no Data Access section has no file
+    list. Treating that as an empty catalog marks every published file deleted.
+
+    Args:
+        html: Catalog detail page body.
+
+    Returns:
+        An error message, or empty when the page has a Data Access section.
+    """
+    text = html or ""
+    if "Data Access" in text:
+        return ""
+    if "under maintenance" in text.lower():
+        return "USFS catalog database is under maintenance"
+    return "USFS catalog page has no Data Access section"
+
+
 def metadata_url(source_url: str) -> str:
     """Return the FGDC metadata URL for a USFS catalog page."""
     rds_id = rds_id_from_source_url(source_url)
