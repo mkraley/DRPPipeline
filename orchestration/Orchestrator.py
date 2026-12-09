@@ -962,6 +962,11 @@ class Orchestrator:
                 projects.sort(key=lambda p: p["DRPID"])
                 if not ids and num_rows is not None:
                     projects = projects[:num_rows]
+            elif module == "collect" and bool(getattr(Args, "refresh", False)):
+                Logger.info(
+                    "Orchestrator listing eligible projects prereq='source_changed' refresh=True"
+                )
+                projects = _list_by_base_status("source_changed", **list_kwargs)
             else:
                 Logger.info(
                     f"Orchestrator listing eligible projects prereq={prereq!r} retry={retry}"

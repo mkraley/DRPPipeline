@@ -121,6 +121,7 @@ class Args(metaclass=ArgsMeta):
         "start_drpid": None,  # If set, only projects with DRPID >= start_drpid (overrides start_row when set)
         "retry": False,  # If True, select prereq-error statuses and ignore errors field
         "recheck_after_days": 30,  # check_source skips a newer last_source_check; 0 checks every row
+        "refresh": False,  # collect downloads only the files a source check marked changed
         "ids": None,  # Optional list[int] of DRPIDs from --ids (ranges allowed)
         # clean_inprogress: DRPIDs whose DataLumos deposits must not be deleted
         "keep_ids": None,
@@ -353,6 +354,13 @@ class Args(metaclass=ArgsMeta):
                 "--usfs-metadata-only",
                 help="USFS collector: update metadata and page PDFs only; skip publication file downloads and preserve the output folder",
             ),
+            refresh: bool = typer.Option(
+                False,
+                "--refresh",
+                help="collect: select source_changed and download only added or "
+                "changed files. USFS also reprints the three page PDFs. "
+                "Success status is collected - refresh.",
+            ),
             external_archive: bool = typer.Option(
                 False,
                 "--external-archive",
@@ -400,6 +408,8 @@ class Args(metaclass=ArgsMeta):
                 )
             if retry:
                 parsed_values["retry"] = True
+            if refresh:
+                parsed_values["refresh"] = True
             if recheck_after_days is not None:
                 parsed_values["recheck_after_days"] = recheck_after_days
             if db_path is not None:

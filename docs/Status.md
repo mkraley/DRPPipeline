@@ -78,7 +78,8 @@ Projects enter at `sourced` via `source`. Large-file and repair side paths branc
 |--------|---------|-------------------|
 | `published` | DataLumos publish workflow completed; `published_url` set. Transient if a sheet update follows immediately. | Google Sheet update (same `publish` run when configured) → `updated_inventory` |
 | `updated_inventory` | Inventory sheet updated with download location / claim fields; often the successful end state. Local folder may be deleted after this. | Optional: `verify_upload` to check DL vs DB inventory, or `check_source` to compare the catalog |
-| `source_changed` | `check_source` found a metadata or file difference. The report is in `source_changes` and `Update History.txt`. | `collect` (refresh download of the changed files is a later step) |
+| `source_changed` | `check_source` found a metadata or file difference. The report is in `source_changes` and `Update History.txt`. | `collect --refresh` |
+| `collected - refresh` | `collect --refresh` reprinted the page PDFs and downloaded added or changed files. `datalumos_id`, `published_url`, and `download_date` are unchanged. | `upload` (refresh upload is a later step) |
 | `source_unavailable` | `check_source` could not open the catalog page. | `upload` (history-file upload is a later step) |
 | `source_check-error` | `check_source` failed. | `check_source --retry` |
 | `updated_not_found` | Sheet updated for a `not_found` project. | Terminal |
@@ -119,7 +120,7 @@ To re-run a module against error statuses from the CLI, use ``--retry`` (selects
 | Module | Eligible statuses | Success status(es) |
 |--------|-------------------|--------------------|
 | `source` | *(creates new rows)* | `sourced`, `not_found`, `dupe_in_DL`, or `error` |
-| `collect` / `collect_interactively` | `sourced` | Usually `collected`; ADC/USFS may use `collected - large file` or `collected - external archive`; interactive may set `no_links` / skip presets |
+| `collect` / `collect_interactively` | `sourced`. `collect --refresh` selects `source_changed` instead (`source_changed-error` on `--retry`). | Usually `collected`; ADC/USFS may use `collected - large file` or `collected - external archive`; interactive may set `no_links` / skip presets. `--refresh` on USFS sets `collected - refresh`. |
 | `collect_adc_globus` | `collected - external archive` (Globus URL in `status_notes`) | `collected` |
 | `survey_adc_globus` | `collected - external archive` (Globus) | *(survey only; does not advance to upload)* |
 | `upload` | `collected - xlarge`, then `collected - large`, then `collected - large file`, then `collected` | `uploaded`, `uploaded - large`, `uploaded - xlarge`, or legacy `uploaded - large file` |

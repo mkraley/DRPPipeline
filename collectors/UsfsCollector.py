@@ -115,6 +115,10 @@ class UsfsCollector(CollectorBase):
         if page_downloader is None:
             record_error(drpid, "USFS page downloader not initialized")
             return {}
+        if bool(getattr(Args, "refresh", False)):
+            from collectors.UsfsRefreshCollect import UsfsRefreshCollect
+
+            return UsfsRefreshCollect(self).collect(url, drpid, record)
 
         if not self.validate_url(drpid, url):
             return {}

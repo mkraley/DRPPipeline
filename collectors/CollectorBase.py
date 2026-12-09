@@ -36,6 +36,12 @@ class CollectorBase(ABC):
         record, source_url = self.load_project(drpid)
         if record is None or source_url is None:
             return
+        if bool(getattr(Args, "refresh", False)):
+            record_error(
+                drpid,
+                f"DRPID {drpid}: collect --refresh is not implemented for this source",
+            )
+            return
         try:
             result = self._collect(source_url, drpid, record)
             self.apply_result_to_storage(drpid, result)

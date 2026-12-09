@@ -406,6 +406,32 @@ class TestOrchestrator(unittest.TestCase):
 
     @patch("orchestration.Orchestrator._find_module_class")
     @patch("storage.Storage")
+    def test_collect_refresh_lists_source_changed(
+        self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
+    ) -> None:
+        """collect --refresh selects source_changed instead of sourced."""
+        mock_storage = MagicMock()
+        mock_storage_cls.initialize.return_value = mock_storage
+        mock_storage_cls.get_instance.return_value = mock_storage
+        mock_storage_cls.list_eligible_projects.return_value = [
+            {"DRPID": 14, "source_url": "https://www.fs.usda.gov/rds/archive/catalog/RDS-2026-0020"},
+        ]
+        instance = MagicMock()
+        mock_find_class.return_value = MagicMock(return_value=instance)
+        previous = bool(getattr(Args, "refresh", False))
+        Args._config["refresh"] = True
+        try:
+            with patch("orchestration.Orchestrator.Storage", mock_storage_cls):
+                Orchestrator.run("collect")
+        finally:
+            Args._config["refresh"] = previous
+        mock_storage_cls.list_eligible_projects.assert_called_once_with(
+            "source_changed", None, None, None
+        )
+        instance.run.assert_called_once_with(14)
+
+    @patch("orchestration.Orchestrator._find_module_class")
+    @patch("storage.Storage")
     def test_run_retry_lists_error_status_and_clears_errors_on_success(
         self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
     ) -> None:

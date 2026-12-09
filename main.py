@@ -61,6 +61,9 @@ COMMON OPTIONS
 
 USFS COLLECTOR
   --usfs-metadata-only    Metadata and page PDFs only; skip publication downloads; keep output folder
+  --refresh               collect: source_changed projects only. USFS reprints the
+                          three page PDFs and downloads added or changed files.
+                          Success status is collected - refresh.
 
 UPLOAD
   --ui-upload             Create the project and fill metadata in the browser form.

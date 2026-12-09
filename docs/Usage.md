@@ -554,12 +554,15 @@ python main.py <module> [options]
 ```bash
 python main.py source
 python main.py collect --num-rows 20 --max-workers 2
+python main.py collect --source usfs --refresh --ids 12-14
 python main.py collect_interactively
 python main.py upload --num-rows 5
 python main.py publish
 python main.py clean_inprogress --log-color
 python main.py clean_inprogress --keep-ids 1346
 ```
+
+`collect --refresh` selects `source_changed` projects. For USFS it reprints the three page PDFs and downloads only the files the source check marked added or changed. A metadata-only change reprints the PDFs and downloads no publication files. Success sets `collected - refresh` and leaves `datalumos_id`, `published_url`, and `download_date` unchanged.
 
 ### Status dashboard
 

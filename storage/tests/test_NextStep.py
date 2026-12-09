@@ -20,6 +20,7 @@ class TestNextStep(unittest.TestCase):
         self.assertEqual(next_step_for_status("re-uploaded"), "republish")
         self.assertEqual(next_step_for_status("updated_inventory"), "verify_upload")
         self.assertEqual(next_step_for_status("source_changed"), "collect")
+        self.assertEqual(next_step_for_status("collected - refresh"), "upload")
         self.assertEqual(next_step_for_status("source_unavailable"), "upload")
         self.assertEqual(next_step_for_status("not_found"), "publish")
         self.assertEqual(

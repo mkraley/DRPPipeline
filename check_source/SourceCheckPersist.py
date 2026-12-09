@@ -75,6 +75,11 @@ def next_history_version(published_url: str, existing_text: str) -> str:
     return f"V{max([published, *mentioned]) + 1}"
 
 
+def write_report_into(folder: Path, text: str) -> None:
+    """Write ``Update History.txt`` into a folder collect has already created."""
+    (folder / _REPORT_NAME).write_text(text, encoding="utf-8-sig")
+
+
 def write_report_file(drpid: int, text: str) -> Path | None:
     """Recreate the project folder and write ``Update History.txt``."""
     folder = create_output_folder(Path(Args.base_output_dir), drpid, recreate=True)
