@@ -25,6 +25,7 @@ class CollectorBase(ABC):
 
     _storage_skip_keys: FrozenSet[str] = frozenset()
     _storage_status_mode: str = "standard"
+    _supports_refresh_download: bool = False
 
     def run(self, drpid: int) -> None:
         """
@@ -36,15 +37,8 @@ class CollectorBase(ABC):
         record, source_url = self.load_project(drpid)
         if record is None or source_url is None:
             return
-        if bool(getattr(Args, "refresh", False)):
-            record_error(
-                drpid,
-                f"DRPID {drpid}: collect --refresh is not implemented for this source",
-            )
-            return
         try:
-            result = self._collect(source_url, drpid, record)
-            self.apply_result_to_storage(drpid, result)
+            self.finish_collect(source_url, drpid, record)
         except ProjectAbort:
             return
         except Exception as exc:
@@ -75,6 +69,60 @@ class CollectorBase(ABC):
             return record, None
 
         return record, str(source_url)
+
+    def finish_collect(self, source_url: str, drpid: int, record: dict[str, Any]) -> None:
+        """
+        Run ``collect --refresh`` or a first collect.
+
+        Args:
+            source_url: Catalog URL.
+            drpid: Project DRPID.
+            record: Projects row.
+        """
+        if bool(getattr(Args, "refresh", False)):
+            from collectors.RefreshCollect import RefreshCollect
+
+            RefreshCollect(self).collect(source_url, drpid, record)
+            return
+        result = self._collect(source_url, drpid, record)
+        self.apply_result_to_storage(drpid, result)
+
+    def reprint_refresh_pages(self, drpid: int, folder: Path, url: str) -> None:
+        """
+        Reprint generated page files during ``collect --refresh``.
+
+        Sources with no printed pages leave this empty.
+
+        Args:
+            drpid: Project DRPID.
+            folder: Recreated project folder.
+            url: Catalog URL.
+        """
+        del drpid, folder, url
+
+    def download_refresh_files(
+        self,
+        drpid: int,
+        folder: Path,
+        files: list[PlannedFile],
+    ) -> tuple[list[str], bool]:
+        """
+        Download the added and changed files for a refresh.
+
+        Args:
+            drpid: Project DRPID.
+            folder: Project output folder.
+            files: Files the source check marked added or changed.
+
+        Returns:
+            Status notes, and whether any file was deferred for size.
+
+        Raises:
+            NotImplementedError: When the source has not supplied a downloader.
+                ``RefreshCollect`` checks ``_supports_refresh_download`` first.
+        """
+        del drpid, folder, files
+        raise NotImplementedError
 
     def apply_result_to_storage(self, drpid: int, result: dict[str, Any]) -> None:
         """

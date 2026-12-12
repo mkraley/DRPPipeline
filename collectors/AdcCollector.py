@@ -90,8 +90,7 @@ class AdcCollector(CollectorBase):
         if record is None or source_url is None:
             return
         try:
-            result = self._collect(source_url, drpid, record)
-            self.apply_result_to_storage(drpid, result)
+            self.finish_collect(source_url, drpid, record)
         except SourceNotFoundError as exc:
             record_error(
                 drpid,

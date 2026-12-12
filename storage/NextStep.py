@@ -48,6 +48,8 @@ _NEXT_BY_STATUS: dict[str, str | None] = {
     "updated_inventory": "verify_upload",
     "source_changed": "collect",
     "collected - refresh": "upload",
+    "collected - large - refresh": "upload",
+    "collected - xlarge - refresh": "upload",
     "source_unavailable": "upload",
     "updated_not_found": None,
     "updated_no_links": None,

@@ -68,8 +68,7 @@ class BtsCollector(CollectorBase):
 
         self._page_downloader = UsfsPageDownloader(headless=self._headless)
         try:
-            result = self._collect(source_url, drpid, record)
-            self.apply_result_to_storage(drpid, result)
+            self.finish_collect(source_url, drpid, record)
         except Exception as exc:
             record_error(drpid, f"Exception during BTS collection for DRPID {drpid}: {exc}")
         finally:

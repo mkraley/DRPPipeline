@@ -562,7 +562,7 @@ python main.py clean_inprogress --log-color
 python main.py clean_inprogress --keep-ids 1346
 ```
 
-`collect --refresh` selects `source_changed` projects. For USFS it reprints the three page PDFs and downloads only the files the source check marked added or changed. A metadata-only change reprints the PDFs and downloads no publication files. Success sets `collected - refresh` and leaves `datalumos_id`, `published_url`, and `download_date` unchanged.
+`collect --refresh` selects `source_changed` projects for every source. It downloads only the files the source check marked added or changed. A metadata-only change downloads no publication files. USFS also reprints the three page PDFs. Files that fit set `collected - refresh`. The same 1 GiB and 25 GiB rules as a first collect set `collected - large - refresh` or `collected - xlarge - refresh` for the changed set, and those statuses are not picked up by a normal upload. `datalumos_id`, `published_url`, and `download_date` stay unchanged. A source that has no refresh downloader yet records an error and does not collect.
 
 ### Status dashboard
 

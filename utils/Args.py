@@ -358,8 +358,9 @@ class Args(metaclass=ArgsMeta):
                 False,
                 "--refresh",
                 help="collect: select source_changed and download only added or "
-                "changed files. USFS also reprints the three page PDFs. "
-                "Success status is collected - refresh.",
+                "changed files for any source. USFS also reprints the three page "
+                "PDFs. Success is collected - refresh, collected - large - refresh, "
+                "or collected - xlarge - refresh.",
             ),
             external_archive: bool = typer.Option(
                 False,

@@ -22,6 +22,7 @@ from collectors.UsfsMetadataExtractor import (
     OFFICE,
     infer_data_types,
     merge_usfs_metadata,
+    fileindex_url_for_rds_id,
     metadata_url_for_rds_id,
     parse_data_access_links,
     parse_detail_page,
@@ -73,6 +74,7 @@ class UsfsCollector(CollectorBase):
 
     _storage_status_mode = "inventory"
     _storage_skip_keys = _METADATA_KEYS_NOT_IN_STORAGE
+    _supports_refresh_download = True
 
     def __init__(self, headless: bool = True) -> None:
         """
@@ -97,8 +99,7 @@ class UsfsCollector(CollectorBase):
 
         self._page_downloader = UsfsPageDownloader(headless=self._headless)
         try:
-            result = self._collect(source_url, drpid, record)
-            self.apply_result_to_storage(drpid, result)
+            self.finish_collect(source_url, drpid, record)
         except Exception as exc:
             record_error(drpid, f"Exception during USFS collection for DRPID {drpid}: {exc}")
         finally:
@@ -115,10 +116,6 @@ class UsfsCollector(CollectorBase):
         if page_downloader is None:
             record_error(drpid, "USFS page downloader not initialized")
             return {}
-        if bool(getattr(Args, "refresh", False)):
-            from collectors.UsfsRefreshCollect import UsfsRefreshCollect
-
-            return UsfsRefreshCollect(self).collect(url, drpid, record)
 
         if not self.validate_url(drpid, url):
             return {}
@@ -270,6 +267,34 @@ class UsfsCollector(CollectorBase):
                 recreate=False,
             )
         return create_output_folder(Path(Args.base_output_dir), drpid)
+
+    def reprint_refresh_pages(self, drpid: int, folder: Path, url: str) -> None:
+        """Print the catalog, metadata, and file-index pages."""
+        page_downloader = self._page_downloader
+        if page_downloader is None:
+            record_error(drpid, "USFS page downloader not initialized")
+            return
+        rds_id = rds_id_from_source_url(url)
+        links = {
+            "metadata_url": metadata_url_for_rds_id(rds_id) if rds_id else "",
+            "fileindex_url": fileindex_url_for_rds_id(rds_id) if rds_id else "",
+        }
+        self._save_page_pdfs(drpid, page_downloader, folder, url, links)
+
+    def download_refresh_files(
+        self,
+        drpid: int,
+        folder: Path,
+        files: list[PlannedFile],
+    ) -> tuple[list[str], bool]:
+        """Download the refresh subset with the usual USFS file downloader."""
+        notes, _total, _exts, skipped = self._process_publication_files(
+            drpid,
+            self._page_downloader,
+            folder,
+            [(item.relative_path, item.source_url, item.size_bytes) for item in files],
+        )
+        return list(notes), bool(skipped)
 
     def _apply_geographic_coverage(
         self,
