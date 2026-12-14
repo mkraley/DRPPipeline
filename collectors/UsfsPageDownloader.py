@@ -120,6 +120,49 @@ def _pdf_accepts_timeout(page: Any) -> bool:
     return inspect.iscoroutinefunction(send) and callable(getattr(page, "_sync", None))
 
 
+def _download_from_navigation(page: Any, url: str) -> Any | None:
+    """
+    Return the download started by navigating to ``url``.
+
+    A committed navigation (HTTP 403 HTML, for example) is not a download.
+    Waiting on ``expect_download`` in that case blocks until the full timeout
+    and delays the HTTP fallback.
+    """
+    captured: list[Any] = []
+    page.on("download", captured.append)
+    response = _goto_for_download(page, url)
+    if captured:
+        return captured[0]
+    if response is not None:
+        Logger.warning(
+            "Playwright navigation did not download %s (HTTP %s)",
+            url,
+            getattr(response, "status", None),
+        )
+        return None
+    return page.wait_for_event("download", timeout=_FILE_DOWNLOAD_TIMEOUT_MS)
+
+
+def _goto_for_download(page: Any, url: str) -> Any | None:
+    """Navigate to ``url``. Return None when Chromium starts a download."""
+    try:
+        return page.goto(url, wait_until="commit", timeout=_FILE_DOWNLOAD_TIMEOUT_MS)
+    except Exception as exc:
+        if "Download is starting" not in str(exc):
+            raise
+        return None
+
+
+def _save_browser_download(download: Any, destination_path: Path) -> Tuple[int, bool]:
+    """Write ``download`` to ``destination_path`` and return its size."""
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    download.save_as(str(destination_path))
+    if destination_path.is_file():
+        size = destination_path.stat().st_size
+        return size, size > 0
+    return 0, False
+
+
 def _is_inline_document_url(url: str) -> bool:
     """
     Return True when Chromium is likely to render the URL as a page.
@@ -204,6 +247,8 @@ class UsfsPageDownloader:
         HTTP and truncates long single-stream browser transfers). XML/JSON
         and similar documents are fetched with the browser request API
         because Chromium renders them instead of firing a download event.
+        A navigation that commits (for example HTTP 403 HTML) is not a
+        download and returns immediately so the caller can use HTTP.
         """
         from utils.ChromeRangeDownload import (
             download_via_chrome_ranges,
@@ -300,19 +345,10 @@ class UsfsPageDownloader:
             return 0, False
         try:
             page.set_default_timeout(_FILE_DOWNLOAD_TIMEOUT_MS)
-            with page.expect_download(timeout=_FILE_DOWNLOAD_TIMEOUT_MS) as download_info:
-                try:
-                    page.goto(url, wait_until="commit", timeout=_FILE_DOWNLOAD_TIMEOUT_MS)
-                except Exception as exc:
-                    if "Download is starting" not in str(exc):
-                        raise
-            download = download_info.value
-            destination_path.parent.mkdir(parents=True, exist_ok=True)
-            download.save_as(str(destination_path))
-            if destination_path.is_file():
-                size = destination_path.stat().st_size
-                return size, size > 0
-            return 0, False
+            download = _download_from_navigation(page, url)
+            if download is None:
+                return 0, False
+            return _save_browser_download(download, destination_path)
         except Exception as exc:
             Logger.error("Playwright download failed: %s - %s", url, exc)
             return 0, False

@@ -48,3 +48,12 @@ class TestInventoryStatus(unittest.TestCase):
         self.assertEqual(upload_status_for_collected("collected - large"), "uploaded - large")
         self.assertEqual(upload_status_for_collected("collected - xlarge"), "uploaded - xlarge")
         self.assertEqual(upload_status_for_collected("collected"), "uploaded")
+        self.assertEqual(upload_status_for_collected("collected - refresh"), "uploaded")
+        self.assertEqual(
+            upload_status_for_collected("collected - large - refresh"),
+            "uploaded - large",
+        )
+        self.assertEqual(
+            upload_status_for_collected("collected - xlarge - refresh"),
+            "uploaded - xlarge",
+        )

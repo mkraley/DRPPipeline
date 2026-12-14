@@ -54,7 +54,10 @@ def classify_collected_status(known_bytes: int, *, has_unknown_size: bool) -> st
 
 def upload_status_for_collected(collected_status: str) -> str:
     """
-    Return the status written after the first DataLumos upload.
+    Return the status written after the DataLumos upload.
+
+    A refresh status uses the same uploaded status as its first-collect twin,
+    so ``resume_download`` and ``resume_upload`` accept it.
 
     Args:
         collected_status: Status before upload.
@@ -62,9 +65,10 @@ def upload_status_for_collected(collected_status: str) -> str:
     Returns:
         Matching uploaded status. Unclassified values stay ``uploaded``.
     """
-    if collected_status == STATUS_COLLECTED_XLARGE:
+    base = collected_status.removesuffix(" - refresh")
+    if base == STATUS_COLLECTED_XLARGE:
         return STATUS_UPLOADED_XLARGE
-    if collected_status == STATUS_COLLECTED_LARGE:
+    if base == STATUS_COLLECTED_LARGE:
         return STATUS_UPLOADED_LARGE
     return STATUS_UPLOADED
 
@@ -81,6 +85,9 @@ def skips_upload_file_count(status: str) -> bool:
         "collectedlarge",
         "collectedxlarge",
         "collectedlargefile",
+        "collectedrefresh",
+        "collectedlargerefresh",
+        "collectedxlargerefresh",
         "uploadedlarge",
         "uploadedxlarge",
         "uploadedlargefile",

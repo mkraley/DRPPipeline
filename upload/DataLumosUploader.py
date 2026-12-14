@@ -101,10 +101,11 @@ class DataLumosUploader:
     """
     Upload module that uploads collected project data to DataLumos.
     
-    Implements ModuleProtocol. For each eligible project (``collected`` or
-    ``collected - large file``), this module: authenticates, creates the
-    project, posts metadata, uploads files, and updates Storage with
-    datalumos_id. Creation and metadata use the deposit API unless
+    Implements ModuleProtocol. For each eligible project (``collected``,
+    a large or xlarge collected status, or the matching ``- refresh``
+    status), this module authenticates, posts metadata, uploads files, and
+    updates Storage. It creates a DataLumos project only when the row has
+    no ``datalumos_id``. Creation and metadata use the deposit API unless
     ``--ui-upload`` selects the browser form.
 
     Not eligible: ``collected - external archive``, ``collected - file pending``,

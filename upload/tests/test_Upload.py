@@ -210,6 +210,19 @@ class TestDataLumosUploader(unittest.TestCase):
         )
         mock_record_error.assert_not_called()
 
+    @patch("upload.UploadIssueReporter.record_error")
+    def test_warn_if_num_files_mismatch_skips_refresh(
+        self, mock_record_error: MagicMock
+    ) -> None:
+        """A refresh folder holds the changed files, not the original num_files."""
+        reporter = UploadIssueReporter(12)
+        _warn_if_num_files_mismatch(
+            reporter,
+            {"num_files": 8, "status": "collected - refresh"},
+            2,
+        )
+        mock_record_error.assert_not_called()
+
     @patch("upload.DataLumosUploader.Storage")
     @patch.object(DataLumosUploader, "_upload_project", return_value="12345")
     def test_run_sets_uploaded_status(
@@ -261,6 +274,30 @@ class TestDataLumosUploader(unittest.TestCase):
         mock_storage.update_record.assert_called_with(
             7,
             {"datalumos_id": "12345", "status": "uploaded - large file"},
+        )
+
+    @patch("upload.DataLumosUploader.Storage")
+    @patch.object(DataLumosUploader, "_upload_project", return_value="248704")
+    def test_run_refresh_large_uses_the_standard_large_status(
+        self,
+        mock_upload_project: MagicMock,
+        mock_storage: MagicMock,
+    ) -> None:
+        """A large refresh continues with resume_download."""
+        del mock_upload_project
+        mock_storage.get.return_value = {
+            "title": "T",
+            "summary": "S",
+            "status": "collected - large - refresh",
+            "datalumos_id": "248704",
+            "source_url": "",
+        }
+        uploader = DataLumosUploader()
+        uploader._session = MagicMock()
+        uploader.run(14)
+        mock_storage.update_record.assert_called_with(
+            14,
+            {"datalumos_id": "248704", "status": "uploaded - large"},
         )
 
 

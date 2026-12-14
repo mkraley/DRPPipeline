@@ -507,6 +507,8 @@ class TestOrchestrator(unittest.TestCase):
                     {"DRPID": 4, "source_url": "https://small.example"},
                     {"DRPID": 8, "source_url": "https://small2.example"},
                 ]
+            if status == "collected - refresh":
+                return [{"DRPID": 12, "source_url": "https://refresh.example"}]
             return []
 
         mock_storage_cls.list_eligible_projects.side_effect = _eligible
@@ -514,8 +516,8 @@ class TestOrchestrator(unittest.TestCase):
         mock_find_class.return_value = MagicMock(return_value=mock_upload_instance)
         with patch("orchestration.Orchestrator.Storage", mock_storage_cls):
             Orchestrator.run("upload")
-        mock_upload_instance.run.assert_has_calls([call(30), call(4), call(8)])
-        self.assertEqual(mock_upload_instance.run.call_count, 3)
+        mock_upload_instance.run.assert_has_calls([call(30), call(4), call(8), call(12)])
+        self.assertEqual(mock_upload_instance.run.call_count, 4)
         mock_upload_instance.close.assert_called_once()
 
     @patch("orchestration.Orchestrator._find_module_class")

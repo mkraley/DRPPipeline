@@ -191,7 +191,7 @@ class TestUsfsPageDownloader(unittest.TestCase):
         mock_stream.assert_called_once()
 
     @patch.object(UsfsPageDownloader, "_restart_browser", return_value=True)
-    def test_download_file_zip_uses_expect_download(
+    def test_download_file_zip_uses_browser_download(
         self, mock_restart: MagicMock
     ) -> None:
         """ZIP files still use the Playwright download event."""
@@ -203,10 +203,8 @@ class TestUsfsPageDownloader(unittest.TestCase):
             Path(path).write_bytes(b"PK\x03\x04")
 
         mock_download.save_as.side_effect = _save_as
-        mock_context = MagicMock()
-        mock_context.__enter__.return_value = MagicMock(value=mock_download)
-        mock_context.__exit__.return_value = False
-        mock_page.expect_download.return_value = mock_context
+        mock_page.goto.side_effect = Exception("Page.goto: Download is starting")
+        mock_page.wait_for_event.return_value = mock_download
         downloader._session.new_page = MagicMock(return_value=mock_page)
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "names.zip"
@@ -217,9 +215,34 @@ class TestUsfsPageDownloader(unittest.TestCase):
             self.assertTrue(ok)
             self.assertEqual(size, 4)
             self.assertEqual(dest.read_bytes(), b"PK\x03\x04")
-        mock_page.expect_download.assert_called_once()
+        mock_page.on.assert_called_once()
+        mock_page.wait_for_event.assert_called_once()
         mock_page.request.get.assert_not_called()
+        mock_page.expect_download.assert_not_called()
         mock_restart.assert_called_once()
+
+    @patch.object(UsfsPageDownloader, "_restart_browser", return_value=True)
+    def test_download_file_returns_when_navigation_is_not_a_download(
+        self, _mock_restart: MagicMock
+    ) -> None:
+        """A committed page response must not wait out the download timeout."""
+        downloader = UsfsPageDownloader()
+        mock_page = MagicMock()
+        response = MagicMock()
+        response.status = 403
+        mock_page.goto.return_value = response
+        downloader._session.new_page = MagicMock(return_value=mock_page)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "names.zip"
+            size, ok = downloader.download_file(
+                "https://www.fs.usda.gov/rds/archive/products/RDS/names.zip",
+                dest,
+            )
+            self.assertEqual(size, 0)
+            self.assertFalse(ok)
+            self.assertFalse(dest.exists())
+        mock_page.wait_for_event.assert_not_called()
+        mock_page.expect_download.assert_not_called()
 
     @patch("collectors.UsfsPageDownloader.expand_read_more_and_load_more")
     @patch.object(UsfsPageDownloader, "_ensure_browser", return_value=True)

@@ -860,9 +860,12 @@ class Orchestrator:
                 projects = _projects_in_status_order(
                     [
                         "collected - xlarge",
+                        "collected - xlarge - refresh",
                         "collected - large",
+                        "collected - large - refresh",
                         "collected - large file",
                         "collected",
+                        "collected - refresh",
                     ],
                     num_rows=None if ids else num_rows,
                     start_row=None if ids else start_row,
