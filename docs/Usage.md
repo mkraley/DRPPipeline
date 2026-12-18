@@ -642,6 +642,19 @@ You can create different databases to keep track of sets of projects, e.g. diffe
 - `--max-project-size` / `max_project_size` — Largest `file_size` `upload_large_files` will take for `uploaded - large file` (default `25GB`). A bare number is gigabytes (`40` or `40GB`). `uploaded - expanded` stays uncapped.
 - **Ctrl-C** — During a project batch, the first press finishes the project already running and then stops. A second press stops immediately. Outside a project batch (for example sourcing, or the interactive collector), one press still stops immediately. On Windows, an aria2 download keeps running through the first press; the second press stops that download.
 
+### Data.gov look-back report
+
+`scripts\datagov_lookback_report.py` is a read-only check of a Data.gov source (`epa`, `ssa`) against the current catalog. It does not download files or change the database.
+
+```powershell
+python scripts\datagov_lookback_report.py epa
+python scripts\datagov_lookback_report.py ssa --no-probe
+```
+
+- `debug\lookback_<source>_missed_files.csv` — files on sourced projects that the old download allowlist skipped (for example Word documents), with a live check of each link (`file`, `web page`, `http error`, `unreachable`) and its size.
+- `debug\lookback_<source>_unsourced.csv` — public catalog datasets with no project, and whether they qualify only under the new any-non-HTML rule.
+- `--no-probe` skips the live link check.
+
 ---
 
 ## 5. Running tests
