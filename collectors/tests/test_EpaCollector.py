@@ -15,6 +15,7 @@ from utils.Args import Args
 from utils.Logger import Logger
 
 _URL = "https://catalog.data.gov/dataset/air-quality-system-aqs"
+_APP_URL = "https://enviro.epa.gov/enviro/em4ef.home"
 
 
 class TestEpaCollector(unittest.TestCase):
@@ -92,6 +93,72 @@ class TestEpaCollector(unittest.TestCase):
             self.assertEqual(warmup_urls[0], "https://www.epa.gov/")
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+    @patch("collectors.DataGovCollector.record_warning")
+    @patch("collectors.DataGovCollector.create_output_folder")
+    def test_web_app_link_is_printed_not_downloaded(
+        self, mock_create_folder: MagicMock, mock_warning: MagicMock
+    ) -> None:
+        """A non-HTML link that serves a web page is saved as a PDF, not a file."""
+        folder = Path(__file__).parent / "_tmp_epa_web_app"
+        folder.mkdir(exist_ok=True)
+        mock_create_folder.return_value = folder
+        page_downloader = self._web_app_downloader(folder)
+        self.collector._page_downloader = page_downloader
+        try:
+            result = self.collector._collect(_URL, 3, {})
+            downloaded = [
+                call.args[0] for call in page_downloader.download_file.call_args_list
+            ]
+            self.assertEqual(downloaded, ["https://www.epa.gov/data/air.csv"])
+            printed = page_downloader.url_to_titled_pdf.call_args.args[0]
+            self.assertEqual(printed, _APP_URL)
+            self.assertEqual(result.get("num_files"), 3)
+            self.assertEqual(result.get("extensions"), "csv, pdf")
+            self.assertIn(_APP_URL, mock_warning.call_args.args[1])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _web_app_downloader(self, folder: Path) -> MagicMock:
+        """Build a page downloader whose em4ef.home link answers with HTML."""
+        page_downloader = MagicMock()
+        page_downloader.fetch_page_html.return_value = (
+            200,
+            f"""
+            <html><body>
+            <script type="application/ld+json">
+            {{"@type":"Dataset","name":"Envirofacts",
+             "distribution":[
+               {{"contentUrl":"https://www.epa.gov/data/air.csv",
+                 "encodingFormat":"text/csv"}},
+               {{"contentUrl":"{_APP_URL}",
+                 "encodingFormat":"placeholder/value"}}]}}
+            </script>
+            <h1>Envirofacts</h1>
+            </body></html>
+            """,
+            "text/html",
+            False,
+        )
+        page_downloader.url_to_pdf.return_value = True
+        page_downloader.probe_download.side_effect = lambda url: (
+            ContentLengthProbe(content_type="text/html;charset=UTF-8")
+            if url == _APP_URL
+            else ContentLengthProbe(size_bytes=4, content_type="text/csv")
+        )
+
+        def _write(url: str, dest: Path) -> tuple[int, bool]:
+            dest.write_bytes(b"a,b\n")
+            return 4, True
+
+        def _print(url: str, out_dir: Path, **_kwargs: object) -> Path:
+            dest = out_dir / "Envirofacts.pdf"
+            dest.write_bytes(b"%PDF")
+            return dest
+
+        page_downloader.download_file.side_effect = _write
+        page_downloader.url_to_titled_pdf.side_effect = _print
+        return page_downloader
 
 
 if __name__ == "__main__":

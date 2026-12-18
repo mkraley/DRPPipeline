@@ -93,6 +93,30 @@ class TestSsaMetadataExtractor(unittest.TestCase):
         self.assertEqual(len(html_resources), 1)
         self.assertEqual(html_resources[0].url, "https://www.ssa.gov/x.html")
 
+    def test_word_document_is_downloaded_alongside_spreadsheet(self) -> None:
+        """A .docx resource is kept even though DOCX was never an allowlisted format."""
+        docx = (
+            "https://pasteur.epa.gov/uploads/10.23719/d-kgcp/"
+            "Description%20of%20Water%20Quality%20Data.docx"
+        )
+        xlsx = "https://pasteur.epa.gov/uploads/10.23719/d-kgcp/data.xlsx"
+        html = f"""
+        <html><body>
+        <script type="application/ld+json">
+        {{"@type":"Dataset","name":"Water Quality",
+         "distribution":[
+           {{"contentUrl":"{docx}",
+             "encodingFormat":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}},
+           {{"contentUrl":"{xlsx}",
+             "encodingFormat":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}}
+         ]}}
+        </script>
+        <h1>Water Quality</h1>
+        </body></html>
+        """
+        urls = [item.url for item in parse_download_files(html, _URL)]
+        self.assertEqual(urls, [docx, xlsx])
+
 
 if __name__ == "__main__":
     unittest.main()

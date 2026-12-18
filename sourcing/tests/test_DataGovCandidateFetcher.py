@@ -107,6 +107,26 @@ class TestDataGovCollectibleFilters(unittest.TestCase):
         )
         self.assertFalse(is_file_download({"format": "CSV", "accessURL": "https://x"}))
 
+    def test_is_file_download_accepts_any_non_html_format(self) -> None:
+        """Word documents and unlisted formats count; only HTML is excluded."""
+        self.assertTrue(
+            is_file_download(
+                {
+                    "format": "VND.OPENXMLFORMATS-OFFICEDOCUMENT.WORDPROCESSINGML.DOCUMENT",
+                    "downloadURL": "https://pasteur.epa.gov/uploads/x/Description.docx",
+                }
+            )
+        )
+        self.assertTrue(
+            is_file_download({"format": "DOCX", "downloadURL": "https://x.gov/a.docx"})
+        )
+        self.assertTrue(
+            is_file_download({"format": "", "downloadURL": "https://x.gov/model.R"})
+        )
+        self.assertFalse(
+            is_file_download({"format": "", "downloadURL": "https://x.gov/page.htm"})
+        )
+
     def test_is_html_url(self) -> None:
         """HTML format labels and .html suffixes are landing pages."""
         self.assertTrue(is_html_url("https://www.epa.gov/x.html", "HTML"))

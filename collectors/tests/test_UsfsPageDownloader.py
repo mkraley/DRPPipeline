@@ -107,6 +107,26 @@ class TestUsfsPageDownloader(unittest.TestCase):
         self.assertIsNone(probe.size_bytes)
         self.assertEqual(probe.access_error, "HTTP 404")
 
+    @patch.object(UsfsPageDownloader, "_ensure_browser", return_value=True)
+    def test_probe_download_reports_content_type(
+        self, mock_ensure: MagicMock
+    ) -> None:
+        """A successful probe returns Content-Type even without Content-Length."""
+        downloader = UsfsPageDownloader()
+        mock_page = MagicMock()
+        mock_response = MagicMock()
+        mock_response.ok = True
+        mock_response.status = 200
+        mock_response.headers = {"content-type": "text/html;charset=UTF-8"}
+        mock_page.request.head.return_value = mock_response
+        downloader._session.new_page = MagicMock(return_value=mock_page)
+
+        probe = downloader.probe_download("https://enviro.epa.gov/enviro/em4ef.home")
+
+        self.assertIsNone(probe.size_bytes)
+        self.assertIsNone(probe.access_error)
+        self.assertEqual(probe.content_type, "text/html;charset=UTF-8")
+
     def test_probe_download_rosap_uses_chrome_probe(self) -> None:
         """ROSA P probe_download delegates to Chrome impersonation."""
         downloader = UsfsPageDownloader()

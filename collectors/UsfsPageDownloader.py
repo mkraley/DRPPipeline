@@ -386,9 +386,10 @@ class UsfsPageDownloader:
             if not response.ok:
                 return ContentLengthProbe()
             content_length = response.headers.get("content-length")
-            if not content_length:
-                return ContentLengthProbe()
-            return ContentLengthProbe(size_bytes=int(content_length))
+            return ContentLengthProbe(
+                size_bytes=int(content_length) if content_length else None,
+                content_type=response.headers.get("content-type") or None,
+            )
         except (TypeError, ValueError, OSError) as exc:
             Logger.debug("Content-Length probe failed for %s: %s", url, exc)
             return ContentLengthProbe()

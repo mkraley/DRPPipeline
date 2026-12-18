@@ -101,18 +101,14 @@ def is_file_download(distribution: dict[str, Any]) -> bool:
         distribution: DCAT distribution object.
 
     Returns:
-        True when ``downloadURL`` points at a known file format.
+        True when ``downloadURL`` is present and is not an HTML landing page.
+        Any other format counts, including ones not listed in ``FILE_FORMATS``.
     """
     url = str(distribution.get("downloadURL") or "").strip()
     if not url:
         return False
-    fmt = str(distribution.get("format") or "").upper()
-    if is_html_url(url, fmt):
-        return False
-    if fmt in FILE_FORMATS:
-        return True
-    suffix = Path(urlparse(url).path).suffix.lower()
-    return suffix in FILE_SUFFIXES
+    fmt = str(distribution.get("format") or "")
+    return not is_html_url(url, fmt)
 
 
 def is_html_url(url: str, fmt: str = "") -> bool:
