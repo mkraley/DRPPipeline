@@ -36,6 +36,7 @@ class DataGovDownloadFile:
     url: str
     filename: str
     size_bytes: int | None = None
+    fmt: str = ""
 
 
 def parse_catalog_page(
@@ -187,6 +188,7 @@ def _entries_from_candidates(
                 label=label or filename_from_url(url),
                 url=url,
                 filename=filename_from_url(url),
+                fmt=fmt.strip(),
             )
         )
     return files

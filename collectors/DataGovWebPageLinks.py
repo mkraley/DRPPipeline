@@ -5,15 +5,19 @@ Some catalog resources are web applications listed with a non-HTML format,
 for example ``https://enviro.epa.gov/enviro/em4ef.home``. When the URL does
 not name a known file type and the server answers with an HTML page, the
 link is treated as an HTML resource (printed to PDF) instead of being saved
-as a data file.
+as a data file. Links with no catalog format that answer with HTML are
+reference pages (DOI, GitHub, journal articles) and are skipped.
 
 Example:
-    files, pages = split_web_page_links(downloader, files, sizes, errors)
+    split = split_web_page_links(downloader, files, sizes, errors)
+    files, pages, skipped = split.files, split.web_pages, split.skipped
 """
 
 from __future__ import annotations
 
 import mimetypes
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
 from collectors.ContentLengthProbe import ContentLengthProbe
@@ -50,12 +54,39 @@ def is_html_content_type(content_type: str | None) -> bool:
     return content_type.split(";", 1)[0].strip().lower() in _HTML_CONTENT_TYPES
 
 
+@dataclass
+class WebPageSplit:
+    """Catalog download entries sorted by what the server returned."""
+
+    files: list[DataGovDownloadFile] = field(default_factory=list)
+    web_pages: list[DataGovDownloadFile] = field(default_factory=list)
+    skipped: list[DataGovDownloadFile] = field(default_factory=list)
+
+
+def has_catalog_format(fmt: str, url: str) -> bool:
+    """
+    Return True when ``fmt`` is a real catalog format, not a page placeholder.
+
+    The catalog Resources list shows ``FILE`` when a resource has no format,
+    or the first letters of the URL ending (``1388`` for ``zenodo.13883210``).
+
+    Args:
+        fmt: Format label from JSON-LD or the Resources list badge.
+        url: Resource URL.
+    """
+    label = fmt.strip().upper()
+    if label in {"", "FILE"}:
+        return False
+    ending = PurePosixPath(urlsplit(url).path).suffix.lstrip(".").upper()
+    return not (ending and ending.startswith(label))
+
+
 def split_web_page_links(
     page_downloader: UsfsPageDownloader,
     files: list[DataGovDownloadFile],
     size_cache: dict[str, int | None],
     access_errors: dict[str, str],
-) -> tuple[list[DataGovDownloadFile], list[DataGovDownloadFile]]:
+) -> WebPageSplit:
     """
     Separate real download files from links that serve an HTML page.
 
@@ -69,21 +100,23 @@ def split_web_page_links(
         access_errors: Mutable URL-to-access-error map.
 
     Returns:
-        ``(download_files, web_pages)``.
+        Files to download, labeled web pages to print, and unlabeled
+        reference pages to skip.
     """
-    download_files: list[DataGovDownloadFile] = []
-    web_pages: list[DataGovDownloadFile] = []
+    split = WebPageSplit()
     for entry in files:
         if url_names_known_file_type(entry.url):
-            download_files.append(entry)
+            split.files.append(entry)
             continue
         probe = page_downloader.probe_download(entry.url)
         if is_html_content_type(probe.content_type):
-            web_pages.append(entry)
+            labeled = has_catalog_format(entry.fmt, entry.url)
+            target = split.web_pages if labeled else split.skipped
+            target.append(entry)
             continue
         _remember_probe(entry, probe, size_cache, access_errors)
-        download_files.append(entry)
-    return download_files, web_pages
+        split.files.append(entry)
+    return split
 
 
 def _remember_probe(

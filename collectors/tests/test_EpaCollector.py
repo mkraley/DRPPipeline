@@ -16,6 +16,7 @@ from utils.Logger import Logger
 
 _URL = "https://catalog.data.gov/dataset/air-quality-system-aqs"
 _APP_URL = "https://enviro.epa.gov/enviro/em4ef.home"
+_DOI_URL = "https://doi.org/10.5281/zenodo.13883210"
 
 
 class TestEpaCollector(unittest.TestCase):
@@ -99,7 +100,7 @@ class TestEpaCollector(unittest.TestCase):
     def test_web_app_link_is_printed_not_downloaded(
         self, mock_create_folder: MagicMock, mock_warning: MagicMock
     ) -> None:
-        """A non-HTML link that serves a web page is saved as a PDF, not a file."""
+        """A labeled web-page link is printed; an unlabeled reference page is skipped."""
         folder = Path(__file__).parent / "_tmp_epa_web_app"
         folder.mkdir(exist_ok=True)
         mock_create_folder.return_value = folder
@@ -132,7 +133,8 @@ class TestEpaCollector(unittest.TestCase):
                {{"contentUrl":"https://www.epa.gov/data/air.csv",
                  "encodingFormat":"text/csv"}},
                {{"contentUrl":"{_APP_URL}",
-                 "encodingFormat":"placeholder/value"}}]}}
+                 "encodingFormat":"placeholder/value"}},
+               {{"contentUrl":"{_DOI_URL}"}}]}}
             </script>
             <h1>Envirofacts</h1>
             </body></html>
@@ -143,7 +145,7 @@ class TestEpaCollector(unittest.TestCase):
         page_downloader.url_to_pdf.return_value = True
         page_downloader.probe_download.side_effect = lambda url: (
             ContentLengthProbe(content_type="text/html;charset=UTF-8")
-            if url == _APP_URL
+            if url in (_APP_URL, _DOI_URL)
             else ContentLengthProbe(size_bytes=4, content_type="text/csv")
         )
 

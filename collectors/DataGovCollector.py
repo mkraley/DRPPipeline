@@ -234,17 +234,19 @@ class DataGovCollector(CollectorBase):
         size_cache: dict[str, int | None],
         access_errors: dict[str, str],
     ) -> tuple[list[DataGovDownloadFile], list[DataGovDownloadFile]]:
-        """Move links that serve an HTML page to the HTML resources."""
-        files, web_pages = split_web_page_links(
+        """Move labeled web-page links to the HTML resources; drop unlabeled ones."""
+        split = split_web_page_links(
             page_downloader, download_files, size_cache, access_errors
         )
-        for entry in web_pages:
+        for entry in split.web_pages:
             record_warning(
                 drpid,
                 f"Listed as a file but serves a web page; saving it as a PDF: "
                 f"{entry.url}",
             )
-        return files, web_pages
+        for entry in split.skipped:
+            Logger.info("Skipping unlabeled reference page: %s", entry.url)
+        return split.files, split.web_pages
 
     def _download_data_files(
         self,

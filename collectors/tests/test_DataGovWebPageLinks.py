@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from collectors.ContentLengthProbe import ContentLengthProbe
 from collectors.DataGovMetadataExtractor import DataGovDownloadFile
 from collectors.DataGovWebPageLinks import (
+    has_catalog_format,
     is_html_content_type,
     split_web_page_links,
     url_names_known_file_type,
@@ -18,10 +19,16 @@ _CSV_URL = "https://www.epa.gov/data/air.csv"
 _API_URL = "https://example.gov/api/download?format=csv"
 
 
-def _entry(url: str, size_bytes: int | None = None) -> DataGovDownloadFile:
+def _entry(
+    url: str, size_bytes: int | None = None, fmt: str = "placeholder/value"
+) -> DataGovDownloadFile:
     """Build a catalog entry for ``url``."""
     return DataGovDownloadFile(
-        label="x", url=url, filename=url.rsplit("/", 1)[-1], size_bytes=size_bytes
+        label="x",
+        url=url,
+        filename=url.rsplit("/", 1)[-1],
+        size_bytes=size_bytes,
+        fmt=fmt,
     )
 
 
@@ -54,6 +61,23 @@ class TestIsHtmlContentType(unittest.TestCase):
         self.assertFalse(is_html_content_type(MagicMock()))  # type: ignore[arg-type]
 
 
+class TestHasCatalogFormat(unittest.TestCase):
+    """Tests for has_catalog_format."""
+
+    def test_page_placeholders_are_not_formats(self) -> None:
+        """Blank, FILE, and URL-ending badges are placeholders."""
+        self.assertFalse(has_catalog_format("", "https://github.com/USEPA/CMAQ"))
+        self.assertFalse(has_catalog_format("FILE", "https://doi.org/10.15139/S3/GL41QC"))
+        self.assertFalse(
+            has_catalog_format("1388", "https://doi.org/10.5281/zenodo.13883210")
+        )
+
+    def test_real_formats(self) -> None:
+        """Catalog formats that do not echo the URL count as labels."""
+        self.assertTrue(has_catalog_format("placeholder/value", _APP_URL))
+        self.assertTrue(has_catalog_format("API", "https://x.gov/service"))
+
+
 class TestSplitWebPageLinks(unittest.TestCase):
     """Tests for split_web_page_links."""
 
@@ -63,16 +87,28 @@ class TestSplitWebPageLinks(unittest.TestCase):
         downloader.probe_download.return_value = ContentLengthProbe(
             size_bytes=900, content_type="text/html;charset=UTF-8"
         )
-        files, pages = split_web_page_links(downloader, [_entry(_APP_URL)], {}, {})
-        self.assertEqual(files, [])
-        self.assertEqual([page.url for page in pages], [_APP_URL])
+        split = split_web_page_links(downloader, [_entry(_APP_URL)], {}, {})
+        self.assertEqual(split.files, [])
+        self.assertEqual([page.url for page in split.web_pages], [_APP_URL])
+        self.assertEqual(split.skipped, [])
+
+    def test_unlabeled_html_response_is_skipped(self) -> None:
+        """A link with no format label that answers with HTML is skipped."""
+        downloader = MagicMock()
+        downloader.probe_download.return_value = ContentLengthProbe(
+            content_type="text/html"
+        )
+        doi = "https://doi.org/10.5281/zenodo.13883210"
+        split = split_web_page_links(downloader, [_entry(doi, fmt="1388")], {}, {})
+        self.assertEqual((split.files, split.web_pages), ([], []))
+        self.assertEqual([entry.url for entry in split.skipped], [doi])
 
     def test_known_file_type_is_not_probed(self) -> None:
         """URLs that name a file type stay files without a probe."""
         downloader = MagicMock()
-        files, pages = split_web_page_links(downloader, [_entry(_CSV_URL)], {}, {})
-        self.assertEqual([entry.url for entry in files], [_CSV_URL])
-        self.assertEqual(pages, [])
+        split = split_web_page_links(downloader, [_entry(_CSV_URL)], {}, {})
+        self.assertEqual([entry.url for entry in split.files], [_CSV_URL])
+        self.assertEqual(split.web_pages, [])
         downloader.probe_download.assert_not_called()
 
     def test_non_html_response_stays_file_and_caches_size(self) -> None:
@@ -82,9 +118,9 @@ class TestSplitWebPageLinks(unittest.TestCase):
             size_bytes=1234, content_type="text/csv"
         )
         sizes: dict[str, int | None] = {}
-        files, pages = split_web_page_links(downloader, [_entry(_API_URL)], sizes, {})
-        self.assertEqual([entry.url for entry in files], [_API_URL])
-        self.assertEqual(pages, [])
+        split = split_web_page_links(downloader, [_entry(_API_URL)], sizes, {})
+        self.assertEqual([entry.url for entry in split.files], [_API_URL])
+        self.assertEqual(split.web_pages, [])
         self.assertEqual(sizes, {_API_URL: 1234})
 
     def test_catalog_size_is_not_overridden(self) -> None:
@@ -103,10 +139,8 @@ class TestSplitWebPageLinks(unittest.TestCase):
         )
         sizes: dict[str, int | None] = {}
         errors: dict[str, str] = {}
-        files, _pages = split_web_page_links(
-            downloader, [_entry(_API_URL)], sizes, errors
-        )
-        self.assertEqual(len(files), 1)
+        split = split_web_page_links(downloader, [_entry(_API_URL)], sizes, errors)
+        self.assertEqual(len(split.files), 1)
         self.assertEqual(errors, {_API_URL: "HTTP 404 Not Found"})
         self.assertEqual(sizes, {_API_URL: None})
 
