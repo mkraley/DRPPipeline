@@ -102,6 +102,31 @@ class TestBaserowBatchSheetUpdater(unittest.TestCase):
         self.assertEqual(values_by_col["M"], "yes")
         self.assertEqual(values_by_col["N"], "mike@kraley.com")
 
+    @patch(
+        "publisher.BaserowBatchSheetUpdater.date_updated_for",
+        return_value="2026-12-20",
+    )
+    def test_build_update_requests_writes_date_updated(self, mock_date: MagicMock) -> None:
+        """Date updated is written next to the unchanged first download date."""
+        updater = BaserowBatchSheetUpdater()
+        column_map = {"Date downloaded": "G", "Date updated": "R"}
+        project = {"DRPID": 12, "download_date": "2026-11-02", "source_url": "https://x"}
+        requests = updater._build_update_requests(
+            "EPA", 5, column_map, "1", project, "mkraley"
+        )
+        values = {req["range"]: req["values"][0][0] for req in requests}
+        self.assertEqual(values["EPA!G5"], "2026-11-02")
+        self.assertEqual(values["EPA!R5"], "2026-12-20")
+        mock_date.assert_called_once_with(project)
+
+    def test_build_update_requests_skips_blank_date_updated(self) -> None:
+        """A project with no update leaves the Date updated cell alone."""
+        updater = BaserowBatchSheetUpdater()
+        requests = updater._build_update_requests(
+            "EPA", 5, {"Date updated": "R"}, "1", {"source_url": "https://x"}, "mkraley"
+        )
+        self.assertFalse(any(req["range"] == "EPA!R5" for req in requests))
+
     def test_build_update_requests_writes_no_metadata_when_disabled(self) -> None:
         """Metadata available is no when default_metadata_available is False."""
         Args._config["default_metadata_available"] = False

@@ -68,17 +68,64 @@ class TestDataGovCatalogClient(unittest.TestCase):
 
         self.assertEqual(mock_get.call_args.kwargs["params"]["after"], "cursor-1")
 
+    @patch("sourcing.DataGovCatalogClient.time.sleep")
     @patch("sourcing.DataGovCatalogClient.requests.get")
-    def test_rate_limit_raises_runtime_error(self, mock_get: MagicMock) -> None:
-        """HTTP 429 becomes a RuntimeError."""
-        response = MagicMock()
-        response.status_code = 429
-        response.text = "Too Many Requests"
-        mock_get.return_value = response
+    def test_rate_limit_raises_after_retries(
+        self, mock_get: MagicMock, mock_sleep: MagicMock
+    ) -> None:
+        """HTTP 429 on every attempt becomes a RuntimeError after the retries."""
+        mock_get.return_value = _response(429)
 
         with self.assertRaises(RuntimeError) as ctx:
-            DataGovCatalogClient(org_slug="epa", api_key="k").fetch_search_page()
+            DataGovCatalogClient(
+                org_slug="epa", api_key="k", retry_waits_sec=(1.0, 2.0)
+            ).fetch_search_page()
         self.assertIn("429", str(ctx.exception))
+        self.assertEqual(mock_get.call_count, 3)
+        self.assertEqual([call.args[0] for call in mock_sleep.call_args_list], [1.0, 2.0])
+
+    @patch("sourcing.DataGovCatalogClient.time.sleep")
+    @patch("sourcing.DataGovCatalogClient.requests.get")
+    def test_rate_limit_retry_succeeds(
+        self, mock_get: MagicMock, mock_sleep: MagicMock
+    ) -> None:
+        """A 429 followed by 200 returns the page, honoring Retry-After."""
+        mock_get.side_effect = [
+            _response(429, headers={"Retry-After": "7"}),
+            _response(200, payload={"results": [{"slug": "a"}]}),
+        ]
+
+        payload = DataGovCatalogClient(org_slug="epa", api_key="k").fetch_search_page()
+
+        self.assertEqual(payload["results"], [{"slug": "a"}])
+        mock_sleep.assert_called_once_with(7.0)
+
+    @patch("sourcing.DataGovCatalogClient.time.sleep")
+    @patch("sourcing.DataGovCatalogClient.requests.get")
+    def test_other_errors_are_not_retried(
+        self, mock_get: MagicMock, mock_sleep: MagicMock
+    ) -> None:
+        """HTTP 500 raises immediately without waiting."""
+        mock_get.return_value = _response(500)
+
+        with self.assertRaises(RuntimeError):
+            DataGovCatalogClient(org_slug="epa", api_key="k").fetch_search_page()
+        mock_sleep.assert_not_called()
+
+
+def _response(
+    status: int,
+    *,
+    headers: dict[str, str] | None = None,
+    payload: dict[str, object] | None = None,
+) -> MagicMock:
+    """Build a stub HTTP response."""
+    response = MagicMock()
+    response.status_code = status
+    response.headers = headers or {}
+    response.text = "body"
+    response.json.return_value = payload or {}
+    return response
 
 
 if __name__ == "__main__":

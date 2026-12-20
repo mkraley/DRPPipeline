@@ -26,6 +26,7 @@ from publisher.inventory_sheet_updater_base import (
     InventorySheetUpdaterBase,
 )
 from publisher.MetadataAvailable import metadata_available_cell
+from publisher.date_updated import DATE_UPDATED_COLUMN, date_updated_for
 
 _REQUIRED_COLUMNS = [
     "URL",
@@ -48,6 +49,7 @@ _OPTIONAL_COLUMNS = [
     "Nominated to EOT",
     "Contact",
     "Admin notes",
+    DATE_UPDATED_COLUMN,
 ]
 
 
@@ -211,6 +213,10 @@ class BaserowBatchSheetUpdater(InventorySheetUpdaterBase):
 
         download_date = (project.get("download_date") or "").strip()
         self._append_cell(requests, sheet_name, row_number, column_map, "Date downloaded", download_date)
+        self._append_cell(
+            requests, sheet_name, row_number, column_map,
+            DATE_UPDATED_COLUMN, date_updated_for(project),
+        )
 
         if column_map.get("Download Location") and workspace_id:
             download_location = DOWNLOAD_LOCATION_TEMPLATE.format(
