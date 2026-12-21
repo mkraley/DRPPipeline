@@ -47,6 +47,7 @@ class DataGovCollector(CollectorBase):
     """Collect Data.gov catalog metadata and dataset files for one organization."""
 
     _storage_status_mode = "inventory"
+    _supports_refresh_download = True
 
     def __init__(
         self,
@@ -103,6 +104,30 @@ class DataGovCollector(CollectorBase):
         finally:
             self._page_downloader.close()
             self._page_downloader = None
+
+    def reprint_refresh_pages(self, drpid: int, folder: Path, url: str) -> None:
+        """Warm the session and print the catalog page for ``collect --refresh``."""
+        page_downloader = self._page_downloader
+        if page_downloader is None:
+            record_error(drpid, f"{self._source_label} page downloader not initialized")
+            return
+        self._warm_session(page_downloader)
+        if not self._file_downloader.save_catalog_pdf(page_downloader, folder, url):
+            record_warning(drpid, f"Failed to save catalog PDF: {CATALOG_PDF_NAME}")
+
+    def download_refresh_files(
+        self,
+        drpid: int,
+        folder: Path,
+        files: list[PlannedFile],
+    ) -> tuple[list[str], bool]:
+        """Download the files a source check marked added or changed."""
+        page_downloader = self._page_downloader
+        if page_downloader is None:
+            message = f"Download failed: {self._source_label} page downloader not initialized"
+            record_error(drpid, message)
+            return [message], False
+        return self._file_downloader.download_planned(drpid, page_downloader, folder, files)
 
     def _collect(
         self,

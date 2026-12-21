@@ -86,7 +86,7 @@ def _is_transport_error(exc: BaseException) -> bool:
     )
 
 
-def _chrome_session() -> Any:
+def chrome_session() -> Any:
     """Create a curl_cffi session that impersonates Chrome over HTTP/1.1."""
     from curl_cffi import requests as cf
     from curl_cffi.const import CurlHttpVersion
@@ -119,7 +119,8 @@ def probe_download(url: str, *, session: Any | None = None) -> "ContentLengthPro
     Probe remote size via Range ``bytes=0-0`` Content-Range (preferred) or HEAD.
 
     HTTP 401/403/404/410 set ``access_error`` so callers do not treat the file
-    as unknown-size / xlarge.
+    as unknown-size / xlarge. Content-Type and Last-Modified are returned when
+    the server sends them.
 
     Args:
         url: File URL.
@@ -129,7 +130,7 @@ def probe_download(url: str, *, session: Any | None = None) -> "ContentLengthPro
     from collectors.InaccessibleDownloads import access_error_for_status
 
     owns_session = session is None
-    client = session or _chrome_session()
+    client = session or chrome_session()
     referer = referer_for_file_url(url)
     try:
         ranged = client.get(
@@ -140,16 +141,15 @@ def probe_download(url: str, *, session: Any | None = None) -> "ContentLengthPro
         )
         ranged_status = int(getattr(ranged, "status_code", 0) or 0)
         access_error = access_error_for_status(ranged_status)
-        content_range = ranged.headers.get("Content-Range") or ranged.headers.get(
-            "content-range"
-        )
+        content_range = _header(ranged.headers, "Content-Range")
+        ranged_fields = _type_and_date(ranged.headers)
         ranged.close()
         if access_error:
             return ContentLengthProbe(access_error=access_error)
         if content_range and "/" in content_range:
             total_raw = content_range.rsplit("/", 1)[-1].strip()
             if total_raw != "*":
-                return ContentLengthProbe(size_bytes=int(total_raw))
+                return ContentLengthProbe(size_bytes=int(total_raw), **ranged_fields)
 
         response = client.head(
             url,
@@ -163,18 +163,31 @@ def probe_download(url: str, *, session: Any | None = None) -> "ContentLengthPro
             return ContentLengthProbe(access_error=access_error)
         if response.status_code >= 400:
             return ContentLengthProbe()
-        raw = response.headers.get("Content-Length") or response.headers.get(
-            "content-length"
+        raw = _header(response.headers, "Content-Length")
+        return ContentLengthProbe(
+            size_bytes=int(raw) if raw else None, **_type_and_date(response.headers)
         )
-        if not raw:
-            return ContentLengthProbe()
-        return ContentLengthProbe(size_bytes=int(raw))
     except (TypeError, ValueError, OSError) as exc:
         Logger.debug("Chrome size probe failed for %s: %s", url, exc)
         return ContentLengthProbe()
     finally:
         if owns_session:
             _close_session(client)
+
+
+def _header(headers: Any, name: str) -> str | None:
+    """Return a response header by name, in either letter case."""
+    return headers.get(name) or headers.get(name.lower())
+
+
+def _type_and_date(headers: Any) -> dict[str, str | None]:
+    """Return Content-Type and the Last-Modified date for a probe result."""
+    from utils.http_dates import last_modified_date
+
+    return {
+        "content_type": _header(headers, "Content-Type") or None,
+        "last_modified": last_modified_date(_header(headers, "Last-Modified")),
+    }
 
 
 def probe_content_length(url: str, *, session: Any | None = None) -> Optional[int]:
@@ -455,7 +468,7 @@ def download_via_chrome_ranges(
     """
     dest = Path(destination_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    session = _chrome_session()
+    session = chrome_session()
     try:
         total = probe_content_length(url, session=session)
         if total is None or total <= 0:
@@ -528,7 +541,7 @@ def download_via_chrome_ranges(
                     format_file_size(active_chunk),
                 )
                 _close_session(session)
-                session = _chrome_session()
+                session = chrome_session()
                 _log_progress(offset, total)
                 time.sleep(1)
             except Exception as exc:  # noqa: BLE001 - retry with smaller chunk
@@ -543,7 +556,7 @@ def download_via_chrome_ranges(
                 _truncate_to(dest, offset)
                 if _is_transport_error(exc):
                     _close_session(session)
-                    session = _chrome_session()
+                    session = chrome_session()
                     active_chunk = _shrink_chunk_size(active_chunk)
                 if stalled_tries >= max(1, max_retries):
                     Logger.error(

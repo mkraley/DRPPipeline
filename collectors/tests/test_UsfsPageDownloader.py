@@ -126,6 +126,29 @@ class TestUsfsPageDownloader(unittest.TestCase):
         self.assertIsNone(probe.size_bytes)
         self.assertIsNone(probe.access_error)
         self.assertEqual(probe.content_type, "text/html;charset=UTF-8")
+        self.assertIsNone(probe.last_modified)
+
+    @patch.object(UsfsPageDownloader, "_ensure_browser", return_value=True)
+    def test_probe_download_reports_last_modified_date(
+        self, mock_ensure: MagicMock
+    ) -> None:
+        """Last-Modified is returned as a calendar date for source checks."""
+        downloader = UsfsPageDownloader()
+        mock_page = MagicMock()
+        mock_response = MagicMock()
+        mock_response.ok = True
+        mock_response.status = 200
+        mock_response.headers = {
+            "content-length": "10",
+            "last-modified": "Wed, 11 Nov 2026 08:00:00 GMT",
+        }
+        mock_page.request.head.return_value = mock_response
+        downloader._session.new_page = MagicMock(return_value=mock_page)
+
+        probe = downloader.probe_download("https://example.gov/data.csv")
+
+        self.assertEqual(probe.size_bytes, 10)
+        self.assertEqual(probe.last_modified, "2026-11-11")
 
     def test_probe_download_rosap_uses_chrome_probe(self) -> None:
         """ROSA P probe_download delegates to Chrome impersonation."""

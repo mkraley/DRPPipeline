@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from sourcing.AdcApiClient import AdcApiClient, article_id_from_source_url
+from utils.Logger import Logger
 
 SAMPLE_SEARCH_RESPONSE = [
     {
@@ -22,6 +23,10 @@ SAMPLE_SEARCH_RESPONSE = [
 
 class TestAdcApiClient:
     """Tests for Figshare ADC API helpers."""
+
+    def setup_method(self) -> None:
+        """merge_article_ids logs progress, so the logger must be ready."""
+        Logger.initialize(log_level="ERROR", log_file=False)
 
     def test_article_id_from_source_url(self) -> None:
         """Numeric article ID is parsed from the portal URL tail."""

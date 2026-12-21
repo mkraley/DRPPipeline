@@ -138,28 +138,14 @@ class DataGovFileDownloader:
         planned = self._planned_files(
             page_downloader, files, size_cache, error_cache
         )
-
-        def download_one(item: PlannedFile, dest: Path) -> bool:
-            self._log_download(item.filename(), item.size_bytes)
-            _written, success = page_downloader.download_file(item.source_url, dest)
-            if not success or not dest.is_file():
-                record_error(
-                    drpid,
-                    f"Download failed: {item.filename()} - {item.source_url}",
-                )
-                notes.append(f"Download failed: {item.filename()} - {item.source_url}")
-                return False
-            Logger.info("Downloaded: %s", item.filename())
-            return True
-
-        outcome = BudgetedDownload().download_until_budget(
-            drpid, folder_path, planned, download_one
+        download_notes, deferred = self.download_planned(
+            drpid, page_downloader, folder_path, planned
         )
-        notes.extend(outcome.notes)
+        notes.extend(download_notes)
         summary = self._pending_summary(
             page_downloader, folder_path, files, size_cache, error_cache
         )
-        if summary and not outcome.deferred and not any(
+        if summary and not deferred and not any(
             item.access_error for item in planned
         ):
             notes.append(summary)
@@ -167,7 +153,45 @@ class DataGovFileDownloader:
             page_downloader, folder_path, files, size_cache, error_cache
         )
         inventory_exts = catalog_file_extensions(files)
-        return notes, outcome.deferred, inventory_bytes, inventory_exts, planned
+        return notes, deferred, inventory_bytes, inventory_exts, planned
+
+    def download_planned(
+        self,
+        drpid: int,
+        page_downloader: UsfsPageDownloader,
+        folder_path: Path,
+        planned: list[PlannedFile],
+    ) -> tuple[list[str], bool]:
+        """
+        Download planned files until the 1 GiB budget is reached.
+
+        Args:
+            drpid: Project DRPID.
+            page_downloader: Playwright helper.
+            folder_path: Project output folder.
+            planned: Files to save, named by ``relative_path``.
+
+        Returns:
+            Status notes (failures start with ``Download failed``) and whether
+            any file was deferred past the budget.
+        """
+        notes: list[str] = []
+
+        def download_one(item: PlannedFile, dest: Path) -> bool:
+            self._log_download(item.filename(), item.size_bytes)
+            _written, success = page_downloader.download_file(item.source_url, dest)
+            if not success or not dest.is_file():
+                message = f"Download failed: {item.filename()} - {item.source_url}"
+                record_error(drpid, message)
+                notes.append(message)
+                return False
+            Logger.info("Downloaded: %s", item.filename())
+            return True
+
+        outcome = BudgetedDownload().download_until_budget(
+            drpid, folder_path, planned, download_one
+        )
+        return notes + list(outcome.notes), bool(outcome.deferred)
 
     def _planned_files(
         self,

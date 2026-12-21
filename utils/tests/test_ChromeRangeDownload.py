@@ -126,6 +126,33 @@ class TestChromeRangeDownload(unittest.TestCase):
         self.assertEqual(probe, ContentLengthProbe(access_error="HTTP 404"))
         session.head.assert_not_called()
 
+    def test_probe_download_reports_type_and_modified_date(self) -> None:
+        """The Range probe also returns Content-Type and Last-Modified."""
+        session = MagicMock()
+        session.get.return_value = _FakeResponse(
+            206,
+            {
+                "Content-Range": "bytes 0-0/10",
+                "Content-Type": "text/csv",
+                "Last-Modified": "Wed, 11 Nov 2026 08:00:00 GMT",
+            },
+            b"x",
+        )
+        probe = probe_download("https://www.ssa.gov/data/wait.csv", session=session)
+        self.assertEqual(
+            probe,
+            ContentLengthProbe(size_bytes=10, content_type="text/csv", last_modified="2026-11-11"),
+        )
+
+    def test_probe_download_head_without_length_keeps_type(self) -> None:
+        """A HEAD answer with no Content-Length still reports its Content-Type."""
+        session = MagicMock()
+        session.get.return_value = _FakeResponse(200, {}, b"")
+        session.head.return_value = _FakeResponse(200, {"content-type": "text/html"}, b"")
+        probe = probe_download("https://enviro.epa.gov/enviro/em4ef.home", session=session)
+        self.assertIsNone(probe.size_bytes)
+        self.assertEqual(probe.content_type, "text/html")
+
     @unittest.skipUnless(_curl_cffi_installed(), "curl_cffi is not installed")
     def test_chrome_session_forces_http_1_1(self) -> None:
         """ROSA P sessions must disable HTTP/2 to avoid PROTOCOL_ERROR."""
@@ -133,9 +160,9 @@ class TestChromeRangeDownload(unittest.TestCase):
 
         with patch("curl_cffi.requests.Session") as mock_session_cls:
             mock_session_cls.return_value = MagicMock()
-            from utils.ChromeRangeDownload import _chrome_session
+            from utils.ChromeRangeDownload import chrome_session
 
-            _chrome_session()
+            chrome_session()
         kwargs = mock_session_cls.call_args.kwargs
         self.assertEqual(kwargs.get("http_version"), CurlHttpVersion.V1_1)
 
@@ -173,7 +200,7 @@ class TestChromeRangeDownload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "file.bin"
             with patch(
-                "utils.ChromeRangeDownload._chrome_session", return_value=session
+                "utils.ChromeRangeDownload.chrome_session", return_value=session
             ):
                 size, ok = download_via_chrome_ranges(
                     "https://rosap.ntl.bts.gov/view/dot/1/file.bin",
@@ -223,7 +250,7 @@ class TestChromeRangeDownload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "file.bin"
             with patch(
-                "utils.ChromeRangeDownload._chrome_session",
+                "utils.ChromeRangeDownload.chrome_session",
                 side_effect=sessions,
             ), patch("utils.ChromeRangeDownload.time.sleep"):
                 size, ok = download_via_chrome_ranges(
@@ -255,7 +282,7 @@ class TestChromeRangeDownload(unittest.TestCase):
             dest = Path(tmp) / "file.bin"
             dest.write_bytes(b"YYYY")
             with patch(
-                "utils.ChromeRangeDownload._chrome_session", return_value=session
+                "utils.ChromeRangeDownload.chrome_session", return_value=session
             ):
                 size, ok = download_via_chrome_ranges(
                     "https://rosap.ntl.bts.gov/view/dot/1/file.bin",
@@ -294,7 +321,7 @@ class TestChromeRangeDownload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "file.bin"
             with patch(
-                "utils.ChromeRangeDownload._chrome_session",
+                "utils.ChromeRangeDownload.chrome_session",
                 side_effect=sessions,
             ), patch("utils.ChromeRangeDownload.time.sleep"):
                 size, ok = download_via_chrome_ranges(

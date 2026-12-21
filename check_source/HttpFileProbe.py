@@ -4,9 +4,9 @@ Read Content-Length and Last-Modified without downloading a file body.
 
 from __future__ import annotations
 
-from email.utils import parsedate_to_datetime
-
 import requests
+
+from utils.http_dates import last_modified_date
 
 
 class HttpFileProbe:
@@ -30,7 +30,7 @@ class HttpFileProbe:
             return None, None
         if response.status_code >= 400:
             return None, None
-        return _content_length(response.headers.get("Content-Length")), _modified_date(
+        return _content_length(response.headers.get("Content-Length")), last_modified_date(
             response.headers.get("Last-Modified")
         )
 
@@ -42,14 +42,4 @@ def _content_length(value: str | None) -> int | None:
     try:
         return int(value)
     except ValueError:
-        return None
-
-
-def _modified_date(value: str | None) -> str | None:
-    """Return the Last-Modified header as ``YYYY-MM-DD``."""
-    if not value:
-        return None
-    try:
-        return parsedate_to_datetime(value).date().isoformat()
-    except (TypeError, ValueError, IndexError, OverflowError):
         return None

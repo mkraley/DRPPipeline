@@ -20,7 +20,7 @@ class SourceComparerNotImplemented(Exception):
         self.source = source
         super().__init__(
             f"check_source has no comparer for source {source!r}. "
-            "This slice implements usfs only."
+            "Implemented sources: usfs, epa, ssa."
         )
 
 
@@ -43,4 +43,19 @@ def create_comparer(source: str | None = None) -> Any:
         from check_source.UsfsSourceCheck import UsfsSourceCheck
 
         return UsfsSourceCheck()
+    if key == "epa":
+        from sourcing.EpaSourcing import AGENCY, OFFICE
+
+        return _datagov_comparer(AGENCY, OFFICE)
+    if key == "ssa":
+        from sourcing.SsaCandidateFetcher import AGENCY, OFFICE
+
+        return _datagov_comparer(AGENCY, OFFICE)
     raise SourceComparerNotImplemented(key or "(none)")
+
+
+def _datagov_comparer(agency: str, office: str) -> Any:
+    """Return the shared Data.gov comparer with the source's agency labels."""
+    from check_source.DataGovSourceCheck import DataGovSourceCheck
+
+    return DataGovSourceCheck(agency=agency, office=office)

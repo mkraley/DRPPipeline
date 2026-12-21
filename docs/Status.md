@@ -79,7 +79,7 @@ Projects enter at `sourced` via `source`. Large-file and repair side paths branc
 | `published` | DataLumos publish workflow completed; `published_url` set. Transient if a sheet update follows immediately. | Google Sheet update (same `publish` run when configured) → `updated_inventory` |
 | `updated_inventory` | Inventory sheet updated with download location / claim fields; often the successful end state. Local folder may be deleted after this. | Optional: `verify_upload` to check DL vs DB inventory, or `check_source` to compare the catalog |
 | `source_changed` | `check_source` found a metadata or file difference. The report is in `source_changes` and `Update History.txt`. | `collect --refresh` |
-| `collected - refresh` | `collect --refresh` downloaded the added or changed files (and, for USFS, reprinted the page PDFs). `datalumos_id`, `published_url`, and `download_date` are unchanged. | `upload` → `uploaded` |
+| `collected - refresh` | `collect --refresh` downloaded the added or changed files (and reprinted the page PDFs: three for USFS, `catalog_page.pdf` for EPA and SSA). `datalumos_id`, `published_url`, and `download_date` are unchanged. | `upload` → `uploaded` |
 | `collected - large - refresh` | The added or changed files total more than 1 GiB and less than 25 GiB. Downloads stopped at the 1 GiB budget, the same way a first collect does. | `upload` → `uploaded - large` → `resume_download` → `resume_upload` |
 | `collected - xlarge - refresh` | The added or changed files total 25 GiB or more, or a deferred file has no known size. | `upload` → `uploaded - xlarge` → resize wait → `resume_download` → `resume_upload` |
 | `source_unavailable` | `check_source` could not open the catalog page. | `upload` (history-file upload is a later step) |

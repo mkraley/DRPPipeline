@@ -18,6 +18,7 @@ from collectors.PageUnclipForPdf import unclip_overflow_for_pdf
 from collectors.PlaywrightSession import PlaywrightSession
 from utils.Logger import Logger
 from utils.file_utils import sanitize_filename
+from utils.http_dates import last_modified_date
 from utils.url_utils import _fetch_html_with_playwright_page
 
 _NAVIGATION_WAIT = "commit"
@@ -389,6 +390,7 @@ class UsfsPageDownloader:
             return ContentLengthProbe(
                 size_bytes=int(content_length) if content_length else None,
                 content_type=response.headers.get("content-type") or None,
+                last_modified=last_modified_date(response.headers.get("last-modified")),
             )
         except (TypeError, ValueError, OSError) as exc:
             Logger.debug("Content-Length probe failed for %s: %s", url, exc)
