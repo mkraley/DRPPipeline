@@ -31,16 +31,20 @@ METADATA_KEYS = ("title", "summary", "keywords", "time_start", "time_end")
 _PAGE_FILE_SUFFIXES = frozenset({".pdf", ".html", ".htm", ".json"})
 
 
-def catalog_metadata(parsed: dict[str, Any]) -> dict[str, str]:
+def catalog_metadata(
+    parsed: dict[str, Any],
+    keys: tuple[str, ...] = METADATA_KEYS,
+) -> dict[str, str]:
     """
     Return the non-empty comparable metadata fields from a parsed catalog page.
 
     Args:
         parsed: Output of ``parse_catalog_page``.
+        keys: Fields to compare for this source.
     """
     return {
         key: str(parsed[key]).strip()
-        for key in METADATA_KEYS
+        for key in keys
         if str(parsed.get(key) or "").strip()
     }
 

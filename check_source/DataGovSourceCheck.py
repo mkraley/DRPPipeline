@@ -39,6 +39,7 @@ class DataGovSourceCheck:
         *,
         agency: str,
         office: str,
+        metadata_keys: tuple[str, ...] = METADATA_KEYS,
         fetch_page: PageFetch | None = None,
         prober: Any | None = None,
     ) -> None:
@@ -46,12 +47,14 @@ class DataGovSourceCheck:
         Args:
             agency: Agency label the source's collector writes.
             office: Office label the source's collector writes.
+            metadata_keys: Project fields to compare with the catalog.
             fetch_page: ``(url) -> (status, html)``. Defaults to an HTTP GET.
             prober: Object with ``probe_download(url)`` and ``close()``.
                 Defaults to a Chrome-impersonated HEAD session.
         """
         self._agency = agency
         self._office = office
+        self._metadata_keys = metadata_keys
         self._fetch_page = fetch_page or _http_get
         self._prober = prober or ChromeHeadProbe()
 
@@ -99,8 +102,8 @@ class DataGovSourceCheck:
         names = {item.relative_path for item in listing.files}
         published = without_page_files(published_files, listing.has_page_files, names)
         return diff_catalog(
-            {key: str(record.get(key) or "") for key in METADATA_KEYS},
-            catalog_metadata(parsed),
+            {key: str(record.get(key) or "") for key in self._metadata_keys},
+            catalog_metadata(parsed, self._metadata_keys),
             listing.files,
             published,
             snapshot,

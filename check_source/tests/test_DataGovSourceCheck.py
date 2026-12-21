@@ -106,6 +106,24 @@ class TestDataGovSourceCheck(unittest.TestCase):
         self.assertEqual(report.deleted, ["old.zip"])
         self.assertEqual([item.relative_path for item in report.catalog_files], ["air.csv"])
 
+    def test_omitted_field_is_not_compared(self) -> None:
+        """A source that leaves out keywords ignores new catalog keywords."""
+        dataset = {"@type": "Dataset", "name": "Air Quality", "keyword": ["ozone"], "distribution": []}
+        html = (
+            "<html><body><script type=\"application/ld+json\">"
+            f"{json.dumps(dataset)}</script><h1>Air Quality</h1></body></html>"
+        )
+        browser = _Browser(html, {})
+        checker = DataGovSourceCheck(
+            agency="SSA",
+            office="SSA",
+            metadata_keys=("title", "summary"),
+            fetch_page=browser.fetch,
+            prober=browser,
+        )
+        report = checker.compare(_record(keywords="old"), {}, [])
+        self.assertEqual(report.metadata_before, {})
+
     def test_inaccessible_file_is_not_offered(self) -> None:
         """A 404 file cannot be downloaded, so it is not an added file."""
         browser = _Browser(

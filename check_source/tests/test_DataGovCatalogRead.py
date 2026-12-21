@@ -19,6 +19,11 @@ class TestCatalogMetadata(unittest.TestCase):
         }
         self.assertEqual(catalog_metadata(parsed), {"title": "Air", "keywords": "air, ozone"})
 
+    def test_source_can_leave_out_a_field(self) -> None:
+        """Only the requested fields are returned."""
+        parsed = {"title": "Air", "keywords": "air, ozone"}
+        self.assertEqual(catalog_metadata(parsed, ("title",)), {"title": "Air"})
+
 
 class TestWithoutPageFiles(unittest.TestCase):
     """Printed pages are not deletions when the catalog still lists pages."""

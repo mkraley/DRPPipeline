@@ -48,14 +48,19 @@ def create_comparer(source: str | None = None) -> Any:
 
         return _datagov_comparer(AGENCY, OFFICE)
     if key == "ssa":
+        from check_source.DataGovCatalogRead import METADATA_KEYS
         from sourcing.SsaCandidateFetcher import AGENCY, OFFICE
 
-        return _datagov_comparer(AGENCY, OFFICE)
+        # SSA re-tagged its whole catalog; new keyword lists are not updates.
+        keys = tuple(name for name in METADATA_KEYS if name != "keywords")
+        return _datagov_comparer(AGENCY, OFFICE, keys)
     raise SourceComparerNotImplemented(key or "(none)")
 
 
-def _datagov_comparer(agency: str, office: str) -> Any:
-    """Return the shared Data.gov comparer with the source's agency labels."""
+def _datagov_comparer(agency: str, office: str, keys: tuple[str, ...] | None = None) -> Any:
+    """Return the shared Data.gov comparer with the source's labels and fields."""
     from check_source.DataGovSourceCheck import DataGovSourceCheck
 
-    return DataGovSourceCheck(agency=agency, office=office)
+    if keys is None:
+        return DataGovSourceCheck(agency=agency, office=office)
+    return DataGovSourceCheck(agency=agency, office=office, metadata_keys=keys)
