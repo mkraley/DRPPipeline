@@ -15,6 +15,7 @@ from upload.DepositAttribute import (
     tilde_join,
 )
 from upload.DepositMetadata import DepositMetadata
+from upload.HandEditGuard import hand_edited_fields
 from upload.deposit_existing import organization_present, person_present, time_period_present
 from upload.deposit_field_match import match_fields
 from utils.Logger import Logger
@@ -28,24 +29,44 @@ class DepositMetadataWriter:
         self._client = client
         self._attributes: list[DepositAttribute] = []
 
-    def fill_metadata(self, path: str, metadata: DepositMetadata) -> None:
+    def fill_metadata(
+        self,
+        path: str,
+        metadata: DepositMetadata,
+        published: DepositMetadata | None = None,
+    ) -> set[str]:
         """
         Write metadata fields that have values.
+
+        Args:
+            path: ``/datalumos/{id}`` project path.
+            metadata: Values to post.
+            published: What the pipeline last posted, for a refresh. Text
+                fields edited by hand on DataLumos since then are not written.
+
+        Returns:
+            Guarded fields left alone because they were edited by hand.
 
         Raises:
             RuntimeError: When a provided field has no matching attribute, or a post fails.
         """
         self._attributes = self._client.get_attributes(path)
         matched = match_fields(self._attributes)
+        kept = hand_edited_fields(matched, published) if published is not None else set()
         self._write_agencies(path, matched, metadata.agencies)
         self._write_investigators(path, matched, metadata.investigators)
-        self._write_text(path, matched, "summary", metadata.summary)
-        self._write_text(path, matched, "original_url", metadata.original_url)
-        self._write_keywords(path, matched, metadata.keywords)
+        if "summary" not in kept:
+            self._write_text(path, matched, "summary", metadata.summary)
+        if "original_url" not in kept:
+            self._write_text(path, matched, "original_url", metadata.original_url)
+        if "keywords" not in kept:
+            self._write_keywords(path, matched, metadata.keywords)
         self._write_terms(path, matched, "geography", metadata.geography)
         self._write_time_period(path, matched, metadata)
         self._write_data_types(path, matched, metadata.data_types)
-        self._write_text(path, matched, "notes", metadata.notes)
+        if "notes" not in kept:
+            self._write_text(path, matched, "notes", metadata.notes)
+        return kept
 
     def _write_text(
         self,

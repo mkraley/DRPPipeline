@@ -22,6 +22,7 @@ from check_source.DataGovCatalogRead import (
     catalog_metadata,
     without_page_files,
 )
+from check_source.PendingManualDownloads import without_pending_manual_downloads
 from collectors.DataGovMetadataExtractor import parse_catalog_page
 from storage.SourceSnapshotStore import SnapshotFile
 from utils.url_utils import BROWSER_HEADERS
@@ -101,13 +102,17 @@ class DataGovSourceCheck:
         listing = DataGovCatalogFiles(self._prober).read(parsed)
         names = {item.relative_path for item in listing.files}
         published = without_page_files(published_files, listing.has_page_files, names)
-        return diff_catalog(
+        report = diff_catalog(
             {key: str(record.get(key) or "") for key in self._metadata_keys},
             catalog_metadata(parsed, self._metadata_keys),
             listing.files,
             published,
             snapshot,
             str(record.get("download_date") or ""),
+        )
+        report.unclassified_links = list(listing.unclassified)
+        return without_pending_manual_downloads(
+            report, record.get("status_notes"), published_files
         )
 
 

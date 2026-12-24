@@ -262,7 +262,7 @@ class DataLumosUploader:
         started = time.perf_counter()
         try:
             workspace_id = self._workspace_id(deposit, project, drpid, reporter)
-            deposit.fill(workspace_id, project)
+            deposit.fill(workspace_id, project, reporter)
         finally:
             self._session.keep_deposit_token(deposit.token)
             Logger.info(

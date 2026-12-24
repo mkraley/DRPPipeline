@@ -20,9 +20,10 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from check_source.ChangeReport import CatalogFile
+from collectors.ContentLengthProbe import ContentLengthProbe
 from collectors.DataGovFileDownloader import destination_filename, prefer_socrata_export_files
 from collectors.DataGovMetadataExtractor import DataGovDownloadFile
-from collectors.DataGovWebPageLinks import split_web_page_links
+from collectors.DataGovWebPageLinks import split_web_page_links, url_names_known_file_type
 from utils.Logger import Logger
 
 # The collector recomputes data types from file extensions and rewrites
@@ -77,10 +78,16 @@ def without_page_files(
 
 @dataclass
 class CatalogFileList:
-    """Data files to compare and whether the catalog also lists printed pages."""
+    """
+    Data files to compare and whether the catalog also lists printed pages.
+
+    ``unclassified`` holds link URLs that name no file type and whose server
+    gave no Content-Type, so they cannot be told apart from web pages.
+    """
 
     files: list[CatalogFile] = field(default_factory=list)
     has_page_files: bool = False
+    unclassified: list[str] = field(default_factory=list)
 
 
 class DataGovCatalogFiles:
@@ -102,24 +109,31 @@ class DataGovCatalogFiles:
         """
         entries = list(parsed.get("_download_files") or [])
         split = split_web_page_links(self._prober, entries, {}, {})
-        files = [
-            item
-            for entry in prefer_socrata_export_files(split.files)
-            if (item := self._catalog_file(entry)) is not None
-        ]
         has_pages = bool(parsed.get("_html_resources") or split.web_pages)
-        return CatalogFileList(files=files, has_page_files=has_pages)
+        listing = CatalogFileList(has_page_files=has_pages)
+        for entry in prefer_socrata_export_files(split.files):
+            self._add_entry(listing, entry)
+        return listing
 
-    def _catalog_file(self, entry: DataGovDownloadFile) -> CatalogFile | None:
-        """Probe one data file; inaccessible files are not offered for download."""
+    def _add_entry(self, listing: CatalogFileList, entry: DataGovDownloadFile) -> None:
+        """Probe one link and file it as data, unclassified, or inaccessible."""
         probe = self._prober.probe_download(entry.url)
         if probe.access_error:
             Logger.info("Catalog file not accessible (%s): %s", probe.access_error, entry.url)
-            return None
-        size = probe.size_bytes if probe.size_bytes is not None else entry.size_bytes
-        return CatalogFile(
-            relative_path=destination_filename(entry),
-            source_url=entry.url,
-            size_bytes=size,
-            last_modified=probe.last_modified,
-        )
+            return
+        if not url_names_known_file_type(entry.url) and not probe.content_type:
+            Logger.warning("Catalog link could not be classified; not offered for download: %s", entry.url)
+            listing.unclassified.append(entry.url)
+            return
+        listing.files.append(_catalog_file(entry, probe))
+
+
+def _catalog_file(entry: DataGovDownloadFile, probe: ContentLengthProbe) -> CatalogFile:
+    """Build the comparable record for one probed data file."""
+    size = probe.size_bytes if probe.size_bytes is not None else entry.size_bytes
+    return CatalogFile(
+        relative_path=destination_filename(entry),
+        source_url=entry.url,
+        size_bytes=size,
+        last_modified=probe.last_modified,
+    )

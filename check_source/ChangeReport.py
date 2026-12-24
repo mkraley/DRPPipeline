@@ -34,6 +34,8 @@ class ChangeReport:
     deleted: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
     catalog_files: list[CatalogFile] = field(default_factory=list)
+    # Links that may be web pages or files; listed for review, never downloaded.
+    unclassified_links: list[str] = field(default_factory=list)
 
     def has_changes(self) -> bool:
         """Return True when this check should move the project forward."""
@@ -60,6 +62,7 @@ class ChangeReport:
         lines.extend(_file_lines("Deleted", self.deleted))
         lines.extend(_changed_lines(self.changed))
         lines.extend(_metadata_lines(self.metadata_before, self.metadata_after))
+        lines.extend(_file_lines("Links not checked (no file type, no server answer)", self.unclassified_links))
         return "\n".join(lines).rstrip() + "\n"
 
     def change_notes(self) -> list[str]:

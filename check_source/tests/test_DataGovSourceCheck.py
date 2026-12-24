@@ -124,6 +124,38 @@ class TestDataGovSourceCheck(unittest.TestCase):
         report = checker.compare(_record(keywords="old"), {}, [])
         self.assertEqual(report.metadata_before, {})
 
+    def test_unclassified_link_is_listed_not_added(self) -> None:
+        """A link with no file type and no Content-Type is listed for review only."""
+        clowder = "https://clowder.edap-cluster.com/datasets/6840b9e5"
+        browser = _Browser(
+            _catalog([{"contentUrl": clowder, "encodingFormat": "application/zip"}]),
+            {clowder: ContentLengthProbe()},
+        )
+        report = _check(browser).compare(_record(), {}, [])
+        self.assertEqual(report.added, [])
+        self.assertEqual(report.unclassified_links, [clowder])
+        self.assertIn(clowder, report.history_section("V2", "2026-12-24 09:00:00"))
+
+    def test_pending_manual_download_is_not_added(self) -> None:
+        """A large file the collector skipped for manual download is a known gap."""
+        browser = _Browser(
+            _catalog([{"contentUrl": _CSV, "encodingFormat": "text/csv"}]),
+            {_CSV: ContentLengthProbe(size_bytes=4)},
+        )
+        notes = f"Skipped download (>1GB): air.csv (2.0 GB) - download manually: {_CSV}"
+        report = _check(browser).compare(_record(status_notes=notes), {}, [])
+        self.assertEqual(report.added, [])
+
+    def test_manual_file_on_datalumos_is_still_compared(self) -> None:
+        """Once the skipped file is uploaded, a later change to it is reported."""
+        browser = _Browser(
+            _catalog([{"contentUrl": _CSV, "encodingFormat": "text/csv"}]),
+            {_CSV: ContentLengthProbe(size_bytes=9)},
+        )
+        notes = f"Skipped download (>1GB): air.csv (2.0 GB) - download manually: {_CSV}"
+        report = _check(browser).compare(_record(status_notes=notes), {"air.csv": 4}, [])
+        self.assertEqual([item.relative_path for item in report.changed], ["air.csv"])
+
     def test_inaccessible_file_is_not_offered(self) -> None:
         """A 404 file cannot be downloaded, so it is not an added file."""
         browser = _Browser(

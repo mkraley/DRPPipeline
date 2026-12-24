@@ -13,9 +13,11 @@ from typing import Any, Optional
 from playwright.sync_api import Page
 
 from upload.DataLumosDepositClient import DataLumosDepositClient
-from upload.DepositMetadata import metadata_from_project
+from upload.DepositMetadata import DepositMetadata, metadata_from_project
 from upload.DepositMetadataWriter import DepositMetadataWriter
+from upload.HandEditGuard import published_value, refresh_baseline
 from upload.UploadIssueReporter import UploadIssueReporter
+from utils.Logger import Logger
 from utils.project_utils import get_field
 from utils.title_utils import normalize_inventory_title
 
@@ -56,13 +58,28 @@ class DepositProjectUpload:
         path = self._client(reporter).create_project(metadata.title)
         return _workspace_id(path)
 
-    def fill(self, workspace_id: str, project: dict[str, Any]) -> None:
-        """Post metadata for a project created by :meth:`create`."""
+    def fill(
+        self,
+        workspace_id: str,
+        project: dict[str, Any],
+        reporter: Optional[UploadIssueReporter] = None,
+    ) -> None:
+        """
+        Post metadata for a project created by :meth:`create`.
+
+        A refresh keeps text fields that were edited by hand on DataLumos and
+        warns when the catalog changed one of them.
+        """
         metadata = metadata_from_project(project)
-        DepositMetadataWriter(self._client()).fill_metadata(
+        baseline = refresh_baseline(project)
+        published = metadata_from_project(baseline) if baseline is not None else None
+        kept = DepositMetadataWriter(self._client()).fill_metadata(
             f"/datalumos/{workspace_id}",
             metadata,
+            published,
         )
+        if published is not None:
+            _report_kept_fields(kept, metadata, published, reporter)
 
     def _client(self, reporter: Optional[UploadIssueReporter] = None) -> DataLumosDepositClient:
         """Return the page client, opening the workspace on first use."""
@@ -74,6 +91,27 @@ class DepositProjectUpload:
             )
             self._deposit.ensure_deposit_page(reporter)
         return self._deposit
+
+
+def _report_kept_fields(
+    kept: set[str],
+    metadata: DepositMetadata,
+    published: DepositMetadata,
+    reporter: Optional[UploadIssueReporter],
+) -> None:
+    """Warn for each hand-edited field the catalog also changed; log the rest."""
+    for field in sorted(kept):
+        if published_value(metadata, field) == published_value(published, field):
+            Logger.info("Kept the hand-edited %s on DataLumos", field)
+            continue
+        message = (
+            f"Kept the hand-edited {field} on DataLumos; the catalog's new {field} "
+            f"was not posted. Merge it by hand."
+        )
+        if reporter is not None:
+            reporter.warn(message)
+        else:
+            Logger.warning(message)
 
 
 def _workspace_id(path: str) -> str:

@@ -319,7 +319,7 @@ class TestDataLumosUploader(unittest.TestCase):
             self.assertEqual(drpid, 2501)
             self.assertEqual(fields, {"datalumos_id": "259600"})
 
-        def fill(workspace_id: str, got_project: dict) -> None:
+        def fill(workspace_id: str, got_project: dict, _reporter: object = None) -> None:
             order.append("fill")
             self.assertEqual(workspace_id, "259600")
             self.assertEqual(got_project["title"], "River gauges")

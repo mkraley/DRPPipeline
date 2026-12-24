@@ -38,9 +38,43 @@ class TestDepositProjectUpload(unittest.TestCase):
                 upload.create(project)
                 upload.fill("11", project)
         self.assertEqual(client_cls.call_count, 1)
-        path, metadata = writer_cls.return_value.fill_metadata.call_args.args
+        path, metadata, published = writer_cls.return_value.fill_metadata.call_args.args
         self.assertEqual(path, "/datalumos/11")
         self.assertNotIn("TRIAL", metadata.title)
+        self.assertIsNone(published)
+
+    def test_refresh_warns_when_a_kept_field_changed_in_the_catalog(self) -> None:
+        """A hand-edited summary the catalog also changed is reported, not posted."""
+        project = {
+            "DRPID": 7,
+            "status": "collected - refresh",
+            "title": "River gauges",
+            "summary": "New catalog text.",
+        }
+        reporter = MagicMock()
+        with patch("upload.DepositProjectUpload.DataLumosDepositClient"), patch(
+            "upload.HandEditGuard._metadata_before",
+            return_value={"summary": "Old catalog text."},
+        ), patch("upload.DepositProjectUpload.DepositMetadataWriter") as writer_cls:
+            writer_cls.return_value.fill_metadata.return_value = {"summary"}
+            DepositProjectUpload(MagicMock()).fill("11", project, reporter)
+        published = writer_cls.return_value.fill_metadata.call_args.args[2]
+        self.assertEqual(published.summary, "Old catalog text.")
+        reporter.warn.assert_called_once()
+        self.assertIn("hand-edited summary", reporter.warn.call_args.args[0])
+
+    def test_refresh_does_not_warn_when_the_catalog_kept_the_field(self) -> None:
+        """A hand edit with no catalog change is kept quietly."""
+        project = {"DRPID": 7, "status": "collected - refresh", "summary": "Same."}
+        reporter = MagicMock()
+        with patch("upload.DepositProjectUpload.DataLumosDepositClient"), patch(
+            "upload.HandEditGuard._metadata_before", return_value={}
+        ), patch("upload.DepositProjectUpload.Logger"), patch(
+            "upload.DepositProjectUpload.DepositMetadataWriter"
+        ) as writer_cls:
+            writer_cls.return_value.fill_metadata.return_value = {"summary"}
+            DepositProjectUpload(MagicMock()).fill("11", project, reporter)
+        reporter.warn.assert_not_called()
 
 
 if __name__ == "__main__":
