@@ -72,7 +72,11 @@ class DepositProjectUpload:
         """
         metadata = metadata_from_project(project)
         baseline = refresh_baseline(project)
-        published = metadata_from_project(baseline) if baseline is not None else None
+        published = (
+            metadata_from_project(baseline, stamp_update=False)
+            if baseline is not None
+            else None
+        )
         kept = DepositMetadataWriter(self._client()).fill_metadata(
             f"/datalumos/{workspace_id}",
             metadata,
@@ -80,6 +84,14 @@ class DepositProjectUpload:
         )
         if published is not None:
             _report_kept_fields(kept, metadata, published, reporter)
+            from upload.RefreshTitleUpdate import RefreshTitleUpdate
+
+            RefreshTitleUpdate(self._page).apply(
+                workspace_id,
+                project,
+                published.title,
+                reporter,
+            )
 
     def _client(self, reporter: Optional[UploadIssueReporter] = None) -> DataLumosDepositClient:
         """Return the page client, opening the workspace on first use."""
@@ -101,7 +113,7 @@ def _report_kept_fields(
 ) -> None:
     """Warn for each hand-edited field the catalog also changed; log the rest."""
     for field in sorted(kept):
-        if published_value(metadata, field) == published_value(published, field):
+        if _catalog_value(metadata, field) == _catalog_value(published, field):
             Logger.info("Kept the hand-edited %s on DataLumos", field)
             continue
         message = (
@@ -112,6 +124,14 @@ def _report_kept_fields(
             reporter.warn(message)
         else:
             Logger.warning(message)
+
+
+def _catalog_value(metadata: DepositMetadata, field: str) -> str:
+    """Return a field value without the refresh update stamp."""
+    value = published_value(metadata, field)
+    if field == "notes":
+        return re.sub(r"\s*\(Updated \d{4}-\d{2}-\d{2}\)", "", value)
+    return value
 
 
 def _workspace_id(path: str) -> str:

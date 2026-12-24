@@ -49,6 +49,20 @@ class TestDepositMetadata(unittest.TestCase):
         )
         self.assertIn("(Downloaded 2026-01-02)", metadata.notes)
 
+    def test_refresh_notes_include_the_update_date(self) -> None:
+        """A refresh row stamps collection notes with the source-check date."""
+        metadata = metadata_from_project(
+            {
+                "title": "Survey",
+                "status": "collected - refresh",
+                "collection_notes": "Collected by the office.",
+                "download_date": "2026-01-02",
+                "last_source_check": "2026-12-08 11:00:00",
+            }
+        )
+        self.assertIn("(Downloaded 2026-01-02)", metadata.notes)
+        self.assertIn("(Updated 2026-12-08)", metadata.notes)
+
 
 if __name__ == "__main__":
     unittest.main()

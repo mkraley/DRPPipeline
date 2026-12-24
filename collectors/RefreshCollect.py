@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlparse
 from check_source.SourceCheckPersist import sqlite_connection, write_report_into
 from collectors.BudgetedDownload import BudgetedDownload
 from collectors.PlannedFile import PlannedFile
+from collectors.RefreshRecord import refresh_record_values
 from storage import Storage
 from storage.SourceChangeStore import SourceChangeRow, SourceChangeStore
 from utils.Args import Args
@@ -50,12 +51,11 @@ class RefreshCollect:
         Args:
             url: Catalog URL.
             drpid: Project DRPID.
-            record: Projects row. Unused so the published identity stays put.
+            record: Projects row. Identity fields stay; catalog metadata is updated.
 
         Returns:
             An empty dict. This path writes status itself.
         """
-        del record
         if not getattr(self._collector, "_supports_refresh_download", False):
             record_error(
                 drpid,
@@ -76,7 +76,7 @@ class RefreshCollect:
         write_report_into(folder, report.report_text)
         if failed:
             return {}
-        _mark_collected(drpid, folder, files, notes, deferred=deferred)
+        _mark_collected(drpid, record, report, folder, files, notes, deferred=deferred)
         Logger.info("DRPID %s: collect --refresh saved %s file(s)", drpid, len(files))
         return {}
 
@@ -124,24 +124,22 @@ def _download(
 
 def _mark_collected(
     drpid: int,
+    record: dict[str, Any],
+    report: SourceChangeRow,
     folder: Path,
     files: list[PlannedFile],
     notes: list[str],
     *,
     deferred: bool,
 ) -> None:
-    """Set the refresh status. Large subsets keep deferred-file rows."""
+    """Set the refresh status and store the new metadata and inventory."""
     status = _refresh_status(files, deferred=deferred)
     if status != STATUS_COLLECTED_REFRESH:
         BudgetedDownload().commit_inventory(drpid, folder, files)
-    values: dict[str, Any] = {
-        "status": status,
-        "folder_path": str(folder),
-        "errors": None,
-    }
-    if notes:
-        values["status_notes"] = "\n".join(notes)
-    Storage.update_record(drpid, values)
+    Storage.update_record(
+        drpid,
+        refresh_record_values(record, report, str(folder), status, notes),
+    )
 
 
 def _refresh_status(files: list[PlannedFile], *, deferred: bool) -> str:

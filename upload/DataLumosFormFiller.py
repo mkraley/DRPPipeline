@@ -245,6 +245,18 @@ class DataLumosFormFiller:
         self.wait_for_obscuring_elements()
         self._page.wait_for_timeout(1000)
 
+    def current_project_title(self) -> str:
+        """
+        Return the title currently shown in the project header editor.
+
+        Returns:
+            The title input value, stripped.
+        """
+        self._open_project_header_editor()
+        title_input = self._page.locator("input#title[name='title']")
+        title_input.wait_for(state="visible", timeout=self._timeout)
+        return (title_input.input_value() or "").strip()
+
     def update_project_title(self, title: str) -> tuple[str, bool]:
         """
         Update the title on an existing DataLumos project workspace page.
@@ -282,6 +294,9 @@ class DataLumosFormFiller:
 
     def _open_project_header_editor(self) -> None:
         """Click Edit Project Header so the title input becomes visible."""
+        title_input = self._page.locator("input#title[name='title']")
+        if title_input.is_visible():
+            return
         edit_header = self._page.locator("span", has_text="Edit Project Header").first
         self.wait_for_obscuring_elements()
         edit_header.wait_for(state="visible", timeout=self._timeout)
@@ -711,15 +726,21 @@ class DataLumosFormFiller:
             except PlaywrightTimeoutError as exc:
                 self._fail(f"Could not verify data type checkbox for {label!r}: {exc}")
     
-    def fill_collection_notes(self, notes: str, download_date: Optional[str] = None) -> None:
-        """Fill the collection notes field, optionally appending download date."""
-        download_part = f"(Downloaded {download_date})" if download_date else ""
-        text = (notes or "").strip()
-        if text and download_part:
-            combined = f"{text} {download_part}"
-        elif download_part:
-            combined = download_part
-        else:
+    def fill_collection_notes(
+        self,
+        notes: str,
+        download_date: Optional[str] = None,
+        updated_date: Optional[str] = None,
+    ) -> None:
+        """Fill the collection notes field, appending the download and update dates."""
+        from utils.collection_note_text import collection_note_text
+
+        combined = collection_note_text(
+            notes or "",
+            download_date or "",
+            updated_date or "",
+        )
+        if not combined:
             return
 
         _debug_form_field("collection_notes (imeta_collectionNotes)", n_chars=len(combined))

@@ -97,8 +97,15 @@ class FormProjectUpload:
             form_filler.fill_data_types(data_types)
         notes = get_field(project, "collection_notes")
         download_date = get_field(project, "download_date")
-        if notes or download_date:
-            form_filler.fill_collection_notes(notes, download_date or None)
+        from utils.collection_note_text import refresh_updated_date
+
+        updated_date = refresh_updated_date(project)
+        if notes or download_date or updated_date:
+            form_filler.fill_collection_notes(
+                notes,
+                download_date or None,
+                updated_date or None,
+            )
 
 
 def _workspace_id(url: str) -> str:

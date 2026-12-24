@@ -62,8 +62,10 @@ COMMON OPTIONS
 USFS COLLECTOR
   --usfs-metadata-only    Metadata and page PDFs only; skip publication downloads; keep output folder
   --refresh               collect: source_changed projects only. Downloads added or
-                          changed files for any source. USFS also reprints the three
-                          page PDFs. Success is collected - refresh, or
+                          changed files for any source, copies the new catalog
+                          metadata, and updates file count and size. USFS also
+                          reprints the three page PDFs; EPA and SSA reprint
+                          catalog_page.pdf. Success is collected - refresh, or
                           collected - large - refresh / collected - xlarge - refresh
                           when the changed files exceed the usual size budget.
 

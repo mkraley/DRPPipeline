@@ -95,6 +95,8 @@ class TestRefreshCollect(unittest.TestCase):
         self.assertNotIn("download_date", saved)
         self.assertNotIn("datalumos_id", saved)
         self.assertNotIn("published_url", saved)
+        self.assertIn("num_files", saved)
+        self.assertIn("file_size", saved)
         budget.return_value.commit_inventory.assert_not_called()
 
     @patch("collectors.RefreshCollect.BudgetedDownload")

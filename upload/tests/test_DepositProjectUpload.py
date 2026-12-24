@@ -55,7 +55,9 @@ class TestDepositProjectUpload(unittest.TestCase):
         with patch("upload.DepositProjectUpload.DataLumosDepositClient"), patch(
             "upload.HandEditGuard._metadata_before",
             return_value={"summary": "Old catalog text."},
-        ), patch("upload.DepositProjectUpload.DepositMetadataWriter") as writer_cls:
+        ), patch("upload.RefreshTitleUpdate.RefreshTitleUpdate"), patch(
+            "upload.DepositProjectUpload.DepositMetadataWriter"
+        ) as writer_cls:
             writer_cls.return_value.fill_metadata.return_value = {"summary"}
             DepositProjectUpload(MagicMock()).fill("11", project, reporter)
         published = writer_cls.return_value.fill_metadata.call_args.args[2]
@@ -69,10 +71,33 @@ class TestDepositProjectUpload(unittest.TestCase):
         reporter = MagicMock()
         with patch("upload.DepositProjectUpload.DataLumosDepositClient"), patch(
             "upload.HandEditGuard._metadata_before", return_value={}
-        ), patch("upload.DepositProjectUpload.Logger"), patch(
+        ), patch("upload.RefreshTitleUpdate.RefreshTitleUpdate"), patch(
+            "upload.DepositProjectUpload.Logger"
+        ), patch(
             "upload.DepositProjectUpload.DepositMetadataWriter"
         ) as writer_cls:
             writer_cls.return_value.fill_metadata.return_value = {"summary"}
+            DepositProjectUpload(MagicMock()).fill("11", project, reporter)
+        reporter.warn.assert_not_called()
+
+    def test_refresh_update_stamp_is_not_a_catalog_notes_change(self) -> None:
+        """The Updated stamp alone does not warn that catalog notes changed."""
+        project = {
+            "DRPID": 7,
+            "status": "collected - refresh",
+            "collection_notes": "Same notes.",
+            "download_date": "2026-01-02",
+            "last_source_check": "2026-12-08 11:00:00",
+        }
+        reporter = MagicMock()
+        with patch("upload.DepositProjectUpload.DataLumosDepositClient"), patch(
+            "upload.HandEditGuard._metadata_before", return_value={}
+        ), patch("upload.RefreshTitleUpdate.RefreshTitleUpdate"), patch(
+            "upload.DepositProjectUpload.Logger"
+        ), patch(
+            "upload.DepositProjectUpload.DepositMetadataWriter"
+        ) as writer_cls:
+            writer_cls.return_value.fill_metadata.return_value = {"notes"}
             DepositProjectUpload(MagicMock()).fill("11", project, reporter)
         reporter.warn.assert_not_called()
 

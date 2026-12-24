@@ -171,6 +171,7 @@ class TestDataLumosFormFiller(unittest.TestCase):
         """update_project_title does not click Save when the field matches."""
         mock_title = MagicMock()
         mock_title.input_value.return_value = "Atlas Databases — 2003"
+        mock_title.is_visible.return_value = False
         mock_edit = MagicMock()
 
         def locator_side_effect(*args: object, **kwargs: object) -> MagicMock:
@@ -199,6 +200,7 @@ class TestDataLumosFormFiller(unittest.TestCase):
         """update_project_title opens header editor, fills, and Save & Apply."""
         mock_title = MagicMock()
         mock_title.input_value.return_value = "Atlas Databases: 2003"
+        mock_title.is_visible.return_value = False
         mock_edit = MagicMock()
         mock_save = MagicMock()
 
@@ -226,6 +228,56 @@ class TestDataLumosFormFiller(unittest.TestCase):
         mock_edit.click.assert_called_once()
         mock_title.fill.assert_called_once_with("Atlas Databases — 2003")
         mock_save.click.assert_called_once()
+
+    def test_current_project_title_reads_the_header_field(self) -> None:
+        """current_project_title opens the header editor and returns the value."""
+        mock_title = MagicMock()
+        mock_title.input_value.return_value = "  River gauges  "
+        mock_title.is_visible.return_value = False
+        mock_edit = MagicMock()
+
+        def locator_side_effect(*args: object, **kwargs: object) -> MagicMock:
+            selector = args[0] if args else ""
+            if isinstance(selector, str) and "input#title" in selector:
+                return mock_title
+            if kwargs.get("has_text") == "Edit Project Header" or (
+                len(args) >= 1 and args[0] == "span"
+            ):
+                mock_edit.first = mock_edit
+                return mock_edit
+            return MagicMock()
+
+        self.mock_page.locator.side_effect = locator_side_effect
+        with unittest.mock.patch.object(self.form_filler, "wait_for_obscuring_elements"):
+            title = self.form_filler.current_project_title()
+
+        self.assertEqual(title, "River gauges")
+        mock_edit.click.assert_called_once()
+
+    def test_header_editor_stays_open_when_already_visible(self) -> None:
+        """A second title call does not click Edit Project Header again."""
+        mock_title = MagicMock()
+        mock_title.input_value.return_value = "River gauges"
+        mock_title.is_visible.return_value = True
+        mock_edit = MagicMock()
+
+        def locator_side_effect(*args: object, **kwargs: object) -> MagicMock:
+            selector = args[0] if args else ""
+            if isinstance(selector, str) and "input#title" in selector:
+                return mock_title
+            if kwargs.get("has_text") == "Edit Project Header" or (
+                len(args) >= 1 and args[0] == "span"
+            ):
+                mock_edit.first = mock_edit
+                return mock_edit
+            return MagicMock()
+
+        self.mock_page.locator.side_effect = locator_side_effect
+        with unittest.mock.patch.object(self.form_filler, "wait_for_obscuring_elements"):
+            title = self.form_filler.current_project_title()
+
+        self.assertEqual(title, "River gauges")
+        mock_edit.click.assert_not_called()
 
     def test_fill_agency_skips_empty(self) -> None:
         """Test fill_agency skips empty values."""
