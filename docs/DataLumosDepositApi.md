@@ -182,10 +182,13 @@ The POST can return before the public page exists. The pipeline then opens `http
 
 ## Edits after a project exists
 
-`deposit.min.js` build 20261205-114943 (loaded from the signed-in workspace) uses these calls on a project that already exists. [`upload/WorkingCopyEdit.py`](../upload/WorkingCopyEdit.py) wraps them. They were read from that script. They have not yet been exercised against a published project.
+`deposit.min.js` build 20261224 uses these calls on a project that already exists. [`upload/WorkingCopyEdit.py`](../upload/WorkingCopyEdit.py) and [`upload/DepositFolderEdit.py`](../upload/DepositFolderEdit.py) wrap them. Create folder, move, and a refresh upload were exercised on trial project 262192.
 
 | Action | Call |
 |--------|------|
+| Create a folder | `GET /createContainer?pk={projectPath}&name={folder}&type=folder` |
+| Move a file or folder | `GET /movePath?from={resourcePath}&to={folderPath}` |
+| List files | `GET /getResourcesPage?selectedPath={path}&level={project\|folder}&offset={n}&limit={n}` |
 | Delete one file or folder | `DELETE /deletePath?path={resourcePath}` |
 | Remove an agency or investigator | `GET /deleteCreator?name={key}&pk={path}&creatorType=person\|org&creatorId={id}` |
 | Remove a time period | `GET /deleteDateRange?name={key}&pk={path}&label={label}&mode={dataType}` |
@@ -195,7 +198,7 @@ The POST can return before the public page exists. The pipeline then opens `http
 
 `resourcePath` is the path on the file row from `GET /getResourcesPage`. Deleting a whole project still uses `path=/datalumos/{id}`. That call is refused once the project is published. Deleting one file uses the file path instead.
 
-A file that is already in the project is still uploaded with `POST /uploadRawFile`. An empty 200 body means the name is already there. This build has no separate replace-file call. Sending a new version of a file is `DELETE /deletePath` for that `resourcePath`, then `uploadRawFile` of the new bytes.
+A file that is already in the project is still uploaded with `POST /uploadRawFile`. An empty 200 body means the name is already there. A refresh keeps the old copy: upload moves it into `YYYYMMDD_UpdateHistory`, then uploads the new bytes at the top level. `Update History.txt` is uploaded into that folder. `resourceId` on `uploadRawFile` is the folder path when the file belongs in a folder.
 
 Text fields such as summary, keywords, and notes stay on `POST /postProperty`, which overwrites the current value.
 

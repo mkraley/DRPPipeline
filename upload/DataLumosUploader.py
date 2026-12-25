@@ -318,7 +318,7 @@ class DataLumosUploader:
         if not folder_path:
             return
         if workspace_id:
-            self._upload_folder_via_api(page, workspace_id, folder_path, reporter)
+            self._upload_folder_via_api(page, project, workspace_id, folder_path, reporter)
             return
         from upload.DataLumosFileUploader import DataLumosFileUploader
 
@@ -330,11 +330,21 @@ class DataLumosUploader:
     def _upload_folder_via_api(
         self,
         page: Any,
+        project: Dict[str, Any],
         workspace_id: str,
         folder_path: str,
         reporter: UploadIssueReporter,
     ) -> None:
         """POST the folder through the same deposit calls the Upload button makes."""
+        if str(project.get("status") or "").strip().endswith("- refresh"):
+            from upload.RefreshFolderUpload import RefreshFolderUpload
+
+            upload = RefreshFolderUpload(
+                page, self._session.deposit_token, reporter=reporter
+            )
+            upload.upload_project(project, workspace_id, Path(folder_path))
+            self._session.keep_deposit_token(upload.token)
+            return
         from upload.DepositFileUpload import DepositFileUpload
 
         upload = DepositFileUpload(page, self._session.deposit_token, reporter=reporter)

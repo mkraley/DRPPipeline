@@ -18,6 +18,7 @@ from collectors.PlannedFile import PlannedFile
 from collectors.RefreshRecord import refresh_record_values
 from storage import Storage
 from storage.SourceChangeStore import SourceChangeRow, SourceChangeStore
+from utils.refresh_history import refresh_collect_date, stamp_latest_history_date
 from utils.Args import Args
 from utils.Errors import record_error
 from utils.Logger import Logger
@@ -73,10 +74,14 @@ class RefreshCollect:
         files = _planned(report)
         self._collector.reprint_refresh_pages(drpid, folder, url)
         notes, failed, deferred = _download(self._collector, drpid, folder, files)
+        collect_date = refresh_collect_date()
+        report = _stamp_report(drpid, report, collect_date)
         write_report_into(folder, report.report_text)
         if failed:
             return {}
-        _mark_collected(drpid, record, report, folder, files, notes, deferred=deferred)
+        _mark_collected(
+            drpid, record, report, folder, files, notes, collect_date, deferred=deferred
+        )
         Logger.info("DRPID %s: collect --refresh saved %s file(s)", drpid, len(files))
         return {}
 
@@ -84,6 +89,24 @@ class RefreshCollect:
 def _load_report(drpid: int) -> SourceChangeRow | None:
     """Return the source-check report for this project."""
     return SourceChangeStore(sqlite_connection()).get(drpid)
+
+
+def _stamp_report(drpid: int, report: SourceChangeRow, collect_date: str) -> SourceChangeRow:
+    """Store the history text with the collect date on the latest section."""
+    stamped = stamp_latest_history_date(report.report_text, collect_date)
+    updated = SourceChangeRow(
+        drpid=report.drpid,
+        page_gone=report.page_gone,
+        unavailable_reason=report.unavailable_reason,
+        metadata=report.metadata,
+        added=report.added,
+        changed=report.changed,
+        deleted=report.deleted,
+        report_text=stamped,
+        checked_at=report.checked_at,
+    )
+    SourceChangeStore(sqlite_connection()).replace(updated)
+    return updated
 
 
 def _planned(report: SourceChangeRow) -> list[PlannedFile]:
@@ -129,6 +152,7 @@ def _mark_collected(
     folder: Path,
     files: list[PlannedFile],
     notes: list[str],
+    collect_date: str,
     *,
     deferred: bool,
 ) -> None:
@@ -138,7 +162,9 @@ def _mark_collected(
         BudgetedDownload().commit_inventory(drpid, folder, files)
     Storage.update_record(
         drpid,
-        refresh_record_values(record, report, str(folder), status, notes),
+        refresh_record_values(
+            record, report, str(folder), status, notes, collect_date
+        ),
     )
 
 

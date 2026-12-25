@@ -82,6 +82,39 @@ class ResumeUpload:
             return
         paths = self._pending_paths(folder, pending, reporter)
         workspace_id = get_field(project, "datalumos_id")
+        if get_field(project, "refresh_collect_date"):
+            self._upload_refresh_pending(project, workspace_id, paths, reporter)
+        else:
+            self._upload_first_collect_pending(workspace_id, folder, paths, reporter)
+        store.mark_uploaded(drpid, [row.relative_path for row in pending])
+
+    def _upload_refresh_pending(
+        self,
+        project: dict,
+        workspace_id: str,
+        paths: list[Path],
+        reporter: UploadIssueReporter,
+    ) -> None:
+        """Archive each replaced file, then upload the deferred refresh files."""
+        from upload.RefreshFolderUpload import RefreshFolderUpload
+
+        page = self._session.ensure_browser()
+        self._session.ensure_authenticated(reporter=reporter)
+        upload = RefreshFolderUpload(
+            page, self._session.deposit_token, reporter=reporter
+        )
+        for path in paths:
+            upload.archive_then_upload(project, workspace_id, path)
+        self._session.keep_deposit_token(upload.token)
+
+    def _upload_first_collect_pending(
+        self,
+        workspace_id: str,
+        folder: Path,
+        paths: list[Path],
+        reporter: UploadIssueReporter,
+    ) -> None:
+        """Upload deferred files from a first collect through the project page."""
         project_url = (
             f"{self.WORKSPACE_URL}?goToLevel=project&goToPath=/datalumos/{workspace_id}#"
         )
@@ -102,13 +135,8 @@ class ResumeUpload:
             reporter=reporter,
             skip_busy_wait_on_close=True,
         )
-        Logger.info(
-            "Uploading %s file(s) not yet on DataLumos for DRPID=%s",
-            len(paths),
-            drpid,
-        )
+        Logger.info("Uploading %s file(s) not yet on DataLumos", len(paths))
         uploader.upload_paths_preserving_folders(folder, paths)
-        store.mark_uploaded(drpid, [row.relative_path for row in pending])
 
     def _pending_paths(
         self,

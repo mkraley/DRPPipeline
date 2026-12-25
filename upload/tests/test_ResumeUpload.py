@@ -71,6 +71,32 @@ class TestResumeUpload(unittest.TestCase):
                 12, ["Product_A/a.pdf", "Product_B/b.pdf"]
             )
 
+    @patch("upload.RefreshFolderUpload.RefreshFolderUpload")
+    @patch("upload.ResumeUpload.ProjectFileStore.from_storage")
+    def test_refresh_pending_file_is_archived_before_upload(
+        self,
+        mock_store_factory: MagicMock,
+        refresh_cls: MagicMock,
+    ) -> None:
+        """A deferred refresh file is moved aside, then uploaded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pending_file = root / "big.zip"
+            pending_file.write_bytes(b"zip")
+            store = MagicMock()
+            store.list_pending_uploads.return_value = [_row("big.zip")]
+            mock_store_factory.return_value = store
+            resume = ResumeUpload()
+            resume._session = MagicMock()
+            resume._session.deposit_token = "jwt"
+            project = {
+                "datalumos_id": "255551",
+                "refresh_collect_date": "2026-12-24",
+            }
+            resume._upload_pending(12, project, root, MagicMock())
+            refresh_cls.return_value.archive_then_upload.assert_called_once()
+            store.mark_uploaded.assert_called_once_with(12, ["big.zip"])
+
     def test_missing_pending_file_stops_before_upload(self) -> None:
         """A missing catalog file is reported and not uploaded."""
         with tempfile.TemporaryDirectory() as tmp:

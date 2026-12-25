@@ -71,6 +71,7 @@ class StorageSQLLite:
         ("collection_notes", "TEXT"),
         ("published_url", "TEXT"),
         ("last_source_check", "TEXT"),
+        ("refresh_collect_date", "TEXT"),
     ]
 
     _INDEX_SQL = """
@@ -219,6 +220,7 @@ class StorageSQLLite:
             ("next_step", "TEXT"),
             ("last_change", "TEXT"),
             ("last_source_check", "TEXT"),
+            ("refresh_collect_date", "TEXT"),
         ]
         for column, col_type in migrations:
             try:

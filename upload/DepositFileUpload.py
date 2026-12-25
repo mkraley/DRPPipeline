@@ -81,7 +81,12 @@ class DepositFileUpload:
             return
         self.upload_files(workspace_id, files)
 
-    def upload_files(self, workspace_id: str, files: list[Path]) -> None:
+    def upload_files(
+        self,
+        workspace_id: str,
+        files: list[Path],
+        resource: str | None = None,
+    ) -> None:
         """POST each file to ``/uploadRawFile``, four at a time."""
         self._load_cookies()
         minimize_again_soon(self._page)
@@ -89,7 +94,7 @@ class DepositFileUpload:
         start = 0
         while start < total:
             batch = files[start : start + PARALLEL_FILE_UPLOADS]
-            self._upload_batch(workspace_id, batch, start, total)
+            self._upload_batch(workspace_id, batch, start, total, resource)
             start += len(batch)
 
     def _upload_zip_folder(self, workspace_id: str, folder: Path) -> None:
@@ -110,10 +115,11 @@ class DepositFileUpload:
         batch: list[Path],
         start: int,
         total: int,
+        resource: str | None = None,
     ) -> None:
         """POST one group of files and raise the first rejection."""
         self._announce_batch(batch, start, total)
-        errors, skipped = self._post_batch(workspace_id, batch)
+        errors, skipped = self._post_batch(workspace_id, batch, resource)
         for path in skipped:
             self._skip_already_present(path)
         if errors:
@@ -130,13 +136,24 @@ class DepositFileUpload:
                 format_file_size(path.stat().st_size),
             )
 
-    def _post_batch(self, workspace_id: str, batch: list[Path]) -> tuple[list[str], list[Path]]:
+    def _post_batch(
+        self,
+        workspace_id: str,
+        batch: list[Path],
+        resource: str | None = None,
+    ) -> tuple[list[str], list[Path]]:
         """POST every file in the group. Returns rejections and files already present."""
         errors: list[str] = []
         skipped: list[Path] = []
         with ThreadPoolExecutor(max_workers=len(batch)) as pool:
             futures = [
-                pool.submit(self._upload_one, workspace_id, path, zip_upload=False)
+                pool.submit(
+                    self._upload_one,
+                    workspace_id,
+                    path,
+                    zip_upload=False,
+                    resource=resource,
+                )
                 for path in batch
             ]
             for future in futures:
@@ -147,7 +164,14 @@ class DepositFileUpload:
                     skipped.append(already)
         return errors, skipped
 
-    def _upload_one(self, workspace_id: str, path: Path, *, zip_upload: bool) -> Path | None:
+    def _upload_one(
+        self,
+        workspace_id: str,
+        path: Path,
+        *,
+        zip_upload: bool,
+        resource: str | None = None,
+    ) -> Path | None:
         """POST one file. Return the path when DataLumos already has it."""
         if not self._token:
             raise RuntimeError(f"{path.name}: Deposit token is missing")
@@ -155,7 +179,11 @@ class DepositFileUpload:
         timeout_s = queue_wait_timeout_ms(self._timeout_ms, path.stat().st_size) / 1000
         started = time.perf_counter()
         try:
-            response = self._post(upload_url(workspace_id, path, zip_upload=zip_upload), path, timeout_s)
+            response = self._post(
+                upload_url(workspace_id, path, zip_upload=zip_upload, resource=resource),
+                path,
+                timeout_s,
+            )
         except requests.RequestException as exc:
             raise RuntimeError(f"{path.name}: Deposit POST /deposit/{endpoint} failed ({exc})") from exc
         Logger.info(
@@ -206,7 +234,13 @@ class DepositFileUpload:
             )
 
 
-def upload_url(workspace_id: str, path: Path, *, zip_upload: bool) -> str:
+def upload_url(
+    workspace_id: str,
+    path: Path,
+    *,
+    zip_upload: bool,
+    resource: str | None = None,
+) -> str:
     """Build the Dropzone URL for one file.
 
     The modal concatenates the project path, the file's last-modified time in
@@ -214,9 +248,9 @@ def upload_url(workspace_id: str, path: Path, *, zip_upload: bool) -> str:
     """
     endpoint = "uploadZipFile" if zip_upload else "uploadRawFile"
     modified_ms = int(path.stat().st_mtime * 1000)
-    resource = f"/datalumos/{workspace_id}"
+    target = resource or f"/datalumos/{workspace_id}"
     return (
-        f"{DEPOSIT_SERVER}/{endpoint}?resourceId={resource}"
+        f"{DEPOSIT_SERVER}/{endpoint}?resourceId={target}"
         f"&lastModified={modified_ms}&type={mime_type(path)}"
     )
 

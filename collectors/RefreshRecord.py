@@ -2,18 +2,20 @@
 Database fields written when ``collect --refresh`` finishes.
 
 The new catalog metadata replaces the stored values so upload can post them.
-File count and size are adjusted for added files, changed lengths, and the
-Update History file. Files the catalog dropped stay counted, because they
-are left on DataLumos.
+File count and size keep the archived copies, the dated folder, and this
+update's Update History file. Files the catalog dropped stay counted,
+because they are left on DataLumos.
 """
 
 from __future__ import annotations
 
-import re
+from pathlib import Path
 from typing import Any
 
+from collectors.PlannedFile import is_generated_sidecar
 from storage.SourceChangeStore import SourceChangeRow
 from utils.file_utils import format_file_size, parse_file_size_to_bytes
+from utils.refresh_history import HISTORY_NAME
 
 _METADATA_COLUMNS = frozenset({
     "title",
@@ -25,8 +27,6 @@ _METADATA_COLUMNS = frozenset({
     "geographic_coverage",
     "principal_investigators",
 })
-_VERSION_RE = re.compile(r"/version/V(\d+)", re.IGNORECASE)
-_LENGTH_RE = re.compile(r"length changed from (\d+) to (\d+)")
 
 
 def refresh_record_values(
@@ -35,24 +35,27 @@ def refresh_record_values(
     folder: str,
     status: str,
     notes: list[str],
+    collect_date: str,
 ) -> dict[str, Any]:
     """
     Return the projects-row update for a finished refresh collect.
 
     Args:
         record: Projects row before the refresh.
-        report: Source-check report the refresh collected.
+        report: Source-check report, with the collect-date history text.
         folder: Recreated project folder.
         status: Refresh collected status.
         notes: Download notes, stored when any file was deferred.
+        collect_date: Date this refresh was collected, ``YYYY-MM-DD``.
     """
     values: dict[str, Any] = {
         "status": status,
         "folder_path": folder,
         "errors": None,
+        "refresh_collect_date": collect_date,
     }
     values.update(metadata_after(report))
-    count, size = refreshed_inventory(record, report)
+    count, size = refreshed_inventory(record, report, Path(folder))
     values["num_files"] = count
     values["file_size"] = size
     if notes:
@@ -76,6 +79,7 @@ def metadata_after(report: SourceChangeRow) -> dict[str, str]:
 def refreshed_inventory(
     record: dict[str, Any],
     report: SourceChangeRow,
+    folder: Path,
 ) -> tuple[int, str]:
     """
     Return file count and formatted size after this refresh.
@@ -83,61 +87,54 @@ def refreshed_inventory(
     Args:
         record: Projects row, with the published ``num_files`` and ``file_size``.
         report: Source-check report.
+        folder: Refresh folder, used for reprinted page PDF sizes.
     """
-    count = _as_int(record.get("num_files")) + len(report.added)
+    pdf_count, pdf_bytes = _sidecar_totals(folder)
+    count = _as_int(record.get("num_files"))
+    count += len(report.added) + len(report.changed) + pdf_count + 2
     size = parse_file_size_to_bytes(record.get("file_size")) or 0
-    size += _added_bytes(report)
-    size += _changed_delta(report)
-    if history_file_is_new(str(record.get("published_url") or "")):
-        count += 1
-        size += len(report.report_text.encode("utf-8-sig"))
+    size += _added_bytes(report) + _changed_bytes(report, folder) + pdf_bytes
+    size += len(report.report_text.encode("utf-8-sig"))
     return count, format_file_size(max(size, 0))
-
-
-def history_file_is_new(published_url: str) -> bool:
-    """Return True when Update History.txt has not been uploaded yet."""
-    match = _VERSION_RE.search(published_url or "")
-    if match is None:
-        return True
-    return int(match.group(1)) <= 1
 
 
 def _added_bytes(report: SourceChangeRow) -> int:
     """Sum known sizes of files the catalog added."""
+    return _item_bytes(report.added, None)
+
+
+def _changed_bytes(report: SourceChangeRow, folder: Path) -> int:
+    """Sum the new sizes of files whose old copies stay on DataLumos."""
+    return _item_bytes(report.changed, folder)
+
+
+def _item_bytes(items: list[dict[str, Any]], folder: Path | None) -> int:
+    """Sum catalog sizes, falling back to the downloaded file when needed."""
     total = 0
-    for item in report.added:
+    for item in items:
         size = item.get("size_bytes")
         if isinstance(size, int):
             total += size
+            continue
+        if folder is None:
+            continue
+        path = folder / str(item.get("relative_path") or "")
+        if path.is_file():
+            total += path.stat().st_size
     return total
 
 
-def _changed_delta(report: SourceChangeRow) -> int:
-    """Return the byte change of files whose length changed."""
-    priors = _prior_lengths(report.report_text)
-    delta = 0
-    for item in report.changed:
-        name = str(item.get("relative_path") or "")
-        new_size = item.get("size_bytes")
-        old_size = priors.get(name)
-        if isinstance(new_size, int) and old_size is not None:
-            delta += new_size - old_size
-    return delta
-
-
-def _prior_lengths(report_text: str) -> dict[str, int]:
-    """Read ``length changed from A to B`` lines, keyed by file name."""
-    priors: dict[str, int] = {}
-    current = ""
-    for line in report_text.splitlines():
-        stripped = line.strip()
-        if line.startswith("  ") and not line.startswith("    ") and stripped:
-            current = stripped
-            continue
-        match = _LENGTH_RE.search(stripped)
-        if current and match:
-            priors[current] = int(match.group(1))
-    return priors
+def _sidecar_totals(folder: Path) -> tuple[int, int]:
+    """Return count and bytes of reprinted page files in the refresh folder."""
+    if not folder.is_dir():
+        return 0, 0
+    count = 0
+    total = 0
+    for path in folder.iterdir():
+        if path.is_file() and path.name != HISTORY_NAME and is_generated_sidecar(path):
+            count += 1
+            total += path.stat().st_size
+    return count, total
 
 
 def _as_int(value: object) -> int:

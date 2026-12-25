@@ -12,6 +12,7 @@ from collectors.UsfsCollector import UsfsCollector
 from storage.SourceChangeStore import SourceChangeRow
 from utils.Args import Args
 from utils.Logger import Logger
+from utils.refresh_history import stamp_latest_history_date
 
 
 def _report(**kwargs: object) -> SourceChangeRow:
@@ -48,8 +49,20 @@ class TestRefreshCollect(unittest.TestCase):
         Args.initialize()
         Logger.initialize(log_level="WARNING")
         Args._config["refresh"] = True
+        self._date = patch(
+            "collectors.RefreshCollect.refresh_collect_date",
+            return_value="2026-12-24",
+        )
+        self._stamp = patch(
+            "collectors.RefreshCollect._stamp_report",
+            side_effect=_stamp_without_store,
+        )
+        self._date.start()
+        self._stamp.start()
 
     def tearDown(self) -> None:
+        self._stamp.stop()
+        self._date.stop()
         sys.argv = self._argv
 
     def test_html_download_keeps_the_html_name(self) -> None:
@@ -89,9 +102,10 @@ class TestRefreshCollect(unittest.TestCase):
         collector.reprint_refresh_pages.assert_called_once()
         downloaded = collector.download_refresh_files.call_args.args[2]
         self.assertEqual(downloaded, [])
-        write_report.assert_called_once_with(folder, "Changes in V2 2026-12-08\n")
+        write_report.assert_called_once_with(folder, "Changes in V2 2026-12-24\n")
         saved = storage.update_record.call_args.args[1]
         self.assertEqual(saved["status"], "collected - refresh")
+        self.assertEqual(saved["refresh_collect_date"], "2026-12-24")
         self.assertNotIn("download_date", saved)
         self.assertNotIn("datalumos_id", saved)
         self.assertNotIn("published_url", saved)
@@ -210,6 +224,26 @@ class TestRefreshCollect(unittest.TestCase):
         collector = _collector(["Download failed: data.zip"], False)
         RefreshCollect(collector).collect("https://example.com/catalog", 12, {})
         storage.update_record.assert_not_called()
+
+
+def _stamp_without_store(
+    drpid: int,
+    report: SourceChangeRow,
+    collect_date: str,
+) -> SourceChangeRow:
+    """Stamp the history date without writing SQLite."""
+    del drpid
+    return SourceChangeRow(
+        drpid=report.drpid,
+        page_gone=report.page_gone,
+        unavailable_reason=report.unavailable_reason,
+        metadata=report.metadata,
+        added=report.added,
+        changed=report.changed,
+        deleted=report.deleted,
+        report_text=stamp_latest_history_date(report.report_text, collect_date),
+        checked_at=report.checked_at,
+    )
 
 
 def _file(name: str, size: int) -> dict[str, Any]:
