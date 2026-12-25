@@ -69,6 +69,7 @@ _COMPACT_TO_CANONICAL: dict[str, str] = {
 def next_step_for_status(
     status: str | None,
     status_notes: str | None = None,
+    refresh_collect_date: str | None = None,
 ) -> str | None:
     """
     Return the module that should run next for this status.
@@ -76,6 +77,7 @@ def next_step_for_status(
     Args:
         status: Current projects.status value.
         status_notes: Used to tell Globus external archives from other holds.
+        refresh_collect_date: When set, an uploaded row needs republish.
 
     Returns:
         A module name, "?" when the next module is not clear, or None when
@@ -88,6 +90,8 @@ def next_step_for_status(
         return "publish"
     if key == _EXTERNAL_ARCHIVE:
         return _external_archive_next_step(status_notes)
+    if key == "uploaded" and str(refresh_collect_date or "").strip():
+        return "republish"
     if key in _NEXT_BY_STATUS:
         return _NEXT_BY_STATUS[key]
     return "?"

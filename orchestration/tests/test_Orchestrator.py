@@ -432,6 +432,73 @@ class TestOrchestrator(unittest.TestCase):
 
     @patch("orchestration.Orchestrator._find_module_class")
     @patch("storage.Storage")
+    def test_republish_refresh_lists_uploaded_refresh_rows(
+        self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
+    ) -> None:
+        """republish --refresh selects uploaded rows that have a collect date."""
+        mock_storage = MagicMock()
+        mock_storage_cls.initialize.return_value = mock_storage
+        mock_storage_cls.get_instance.return_value = mock_storage
+        mock_storage_cls.list_eligible_projects.return_value = [
+            {
+                "DRPID": 1,
+                "source_url": "https://catalog.data.gov/dataset/one",
+                "refresh_collect_date": "2026-12-24",
+            },
+            {
+                "DRPID": 2,
+                "source_url": "https://catalog.data.gov/dataset/two",
+                "refresh_collect_date": None,
+            },
+        ]
+        instance = MagicMock()
+        mock_find_class.return_value = MagicMock(return_value=instance)
+        previous = bool(getattr(Args, "refresh", False))
+        Args._config["refresh"] = True
+        try:
+            with patch("orchestration.Orchestrator.Storage", mock_storage_cls):
+                Orchestrator.run("republish")
+        finally:
+            Args._config["refresh"] = previous
+        mock_find_class.assert_called_with("DataLumosRefreshRepublisher")
+        mock_storage_cls.list_eligible_projects.assert_called_once_with(
+            "uploaded", None, None, None
+        )
+        instance.run.assert_called_once_with(1)
+
+    @patch("orchestration.Orchestrator._find_module_class")
+    @patch("storage.Storage")
+    def test_publish_skips_uploaded_refresh_rows(
+        self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
+    ) -> None:
+        """publish leaves uploaded refresh rows for republish --refresh."""
+        mock_storage = MagicMock()
+        mock_storage_cls.initialize.return_value = mock_storage
+        mock_storage_cls.get_instance.return_value = mock_storage
+        mock_storage_cls.list_eligible_projects.side_effect = [
+            [
+                {
+                    "DRPID": 1,
+                    "source_url": "https://refresh.example",
+                    "refresh_collect_date": "2026-12-24",
+                },
+                {"DRPID": 2, "source_url": "https://first.example"},
+            ],
+            [],
+            [],
+            [],
+            [],
+            [],
+        ]
+        mock_storage_cls.list_eligible_projects_with_status_prefix.return_value = []
+        instance = MagicMock()
+        mock_find_class.return_value = MagicMock(return_value=instance)
+        with patch("orchestration.Orchestrator.Storage", mock_storage_cls):
+            Orchestrator.run("publish")
+        instance.run.assert_called_once_with(2)
+
+    @patch("orchestration.Orchestrator._find_module_class")
+    @patch("storage.Storage")
     def test_run_retry_lists_error_status_and_clears_errors_on_success(
         self, mock_storage_cls: MagicMock, mock_find_class: MagicMock
     ) -> None:

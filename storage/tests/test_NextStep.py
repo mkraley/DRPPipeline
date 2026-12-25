@@ -15,6 +15,16 @@ class TestNextStep(unittest.TestCase):
         self.assertEqual(next_step_for_status("collected - large file"), "upload")
         self.assertEqual(next_step_for_status("uploaded"), "publish")
         self.assertEqual(
+            next_step_for_status("uploaded", refresh_collect_date="2026-12-24"),
+            "republish",
+        )
+        self.assertEqual(
+            next_step_for_status(
+                "uploaded-error", refresh_collect_date="2026-12-24"
+            ),
+            "republish",
+        )
+        self.assertEqual(
             next_step_for_status("uploaded - large file"), "upload_large_files"
         )
         self.assertEqual(next_step_for_status("re-uploaded"), "republish")

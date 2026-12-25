@@ -126,7 +126,7 @@ requirements.txt       # add: mcp>=1.0.0
 | `collect` | `sourced` | `collected` | Implementation selected by config `source`. |
 | `upload` | `collected` | `uploaded` | |
 | `publish` | `uploaded` | `published` | Also processes `not_found` and `no_links` (sheet-only update). |
-| `republish` | `re-uploaded` | `updated_inventory` | |
+| `republish` | `re-uploaded` | `updated_inventory` | `republish --refresh` selects uploaded rows with `refresh_collect_date` |
 | `clean_inprogress` | — | — | DataLumos only, no DB changes; `verify_module_run` will return an error for this module. |
 
 `collect_interactively` is **not** managed by MCP 1; it runs as a Flask app, which is incompatible with the subprocess execution model used here.

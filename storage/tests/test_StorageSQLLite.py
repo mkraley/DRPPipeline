@@ -497,6 +497,22 @@ class TestStorageSQLLite(unittest.TestCase):
         assert record is not None
         self.assertEqual(record["next_step"], "(manual set to uploaded)")
 
+    def test_fill_missing_next_steps_points_refresh_upload_at_republish(self) -> None:
+        """An uploaded refresh row that still says publish is pointed at republish."""
+        self.storage.initialize(db_path=self.test_db_path)
+        drpid = self.storage.create_record("https://example.com/refresh")
+        assert self.storage._connection is not None
+        self.storage._connection.execute(
+            "UPDATE projects SET status = ?, next_step = ?, refresh_collect_date = ? "
+            "WHERE DRPID = ?",
+            ("uploaded", "publish", "2026-12-24", drpid),
+        )
+        self.storage._connection.commit()
+        self.storage._fill_missing_next_steps()
+        record = self.storage.get(drpid)
+        assert record is not None
+        self.assertEqual(record["next_step"], "republish")
+
     def test_last_change_set_on_create_and_update(self) -> None:
         """Creating or updating a project stores the local processing time."""
         self.storage.initialize(db_path=self.test_db_path)

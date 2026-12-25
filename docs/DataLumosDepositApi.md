@@ -176,7 +176,7 @@ JSON body is the `getTermsAndConditions` object with these fields set:
 | `licenseId` | Public Domain Mark id, as a string |
 | `reviewTerms` | The `getReviewTerms` payload, unchanged |
 | `accessible` | The WCAG attestation string, only when the terms include `accessibleQuestion` |
-| `versionTitle` | Republish note, only when republishing |
+| `versionTitle` | Republish note. Missing-file repair uses `added missing file`. A refresh uses the next version and collect date, for example `V2 2026-12-24`. |
 
 The POST can return before the public page exists. The pipeline then opens `https://www.datalumos.org/datalumos/project/{id}/version/V1/view` in the browser, up to 18 times about 5 seconds apart. That page is the public website, not a deposit call. It counts as published when the response is HTTP 200, the URL is not a login or Cloudflare challenge, and the HTML contains `Published Versions`.
 

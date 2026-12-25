@@ -360,7 +360,9 @@ class Args(metaclass=ArgsMeta):
                 help="collect: select source_changed and download only added or "
                 "changed files for any source. USFS also reprints the three page "
                 "PDFs. Success is collected - refresh, collected - large - refresh, "
-                "or collected - xlarge - refresh.",
+                "or collected - xlarge - refresh. republish: select uploaded rows "
+                "that have refresh_collect_date and publish the next DataLumos "
+                "version.",
             ),
             external_archive: bool = typer.Option(
                 False,

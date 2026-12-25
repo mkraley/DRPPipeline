@@ -79,7 +79,7 @@ Projects enter at `sourced` via `source`. Large-file and repair side paths branc
 | `published` | DataLumos publish workflow completed; `published_url` set. Transient if a sheet update follows immediately. | Google Sheet update (same `publish` run when configured) → `updated_inventory` |
 | `updated_inventory` | Inventory sheet updated with download location / claim fields; often the successful end state. Local folder may be deleted after this. | Optional: `verify_upload` to check DL vs DB inventory, or `check_source` to compare the catalog |
 | `source_changed` | `check_source` found a metadata or file difference. The report is in `source_changes` and `Update History.txt`. | `collect --refresh` |
-| `collected - refresh` | `collect --refresh` downloaded the added or changed files (and reprinted the page PDFs: three for USFS, `catalog_page.pdf` for EPA and SSA). `datalumos_id`, `published_url`, and `download_date` stay as they are. Catalog metadata, `refresh_collect_date`, `num_files`, and `file_size` are updated. | `upload` → `uploaded` |
+| `collected - refresh` | `collect --refresh` downloaded the added or changed files (and reprinted the page PDFs: three for USFS, `catalog_page.pdf` for EPA and SSA). `datalumos_id`, `published_url`, and `download_date` stay as they are. Catalog metadata, `refresh_collect_date`, `num_files`, and `file_size` are updated. | `upload` → `uploaded` → `republish --refresh` |
 | `collected - large - refresh` | The added or changed files total more than 1 GiB and less than 25 GiB. Downloads stopped at the 1 GiB budget, the same way a first collect does. | `upload` → `uploaded - large` → `resume_download` → `resume_upload` |
 | `collected - xlarge - refresh` | The added or changed files total 25 GiB or more, or a deferred file has no known size. | `upload` → `uploaded - xlarge` → resize wait → `resume_download` → `resume_upload` |
 | `source_unavailable` | `check_source` could not open the catalog page. | `upload` (history-file upload is a later step) |
@@ -129,10 +129,10 @@ To re-run a module against error statuses from the CLI, use ``--retry`` (selects
 | `resume_download` | `uploaded - large`, `resized` | `downloaded` |
 | `resume_upload` | `downloaded` | `finish wait` |
 | `upload_large_files` | `uploaded - large file` (below `--max-project-size`, default 25 GB), `uploaded - expanded` (any size) | `finish wait` |
-| `publish` | `uploaded`. Plus sheet-only: `not_found`, `no_links`, `no dataset`, `gigantic upload`, `needs scripting`, `collector_hold - *` | `published` then `updated_inventory` (browser path); or `updated_*` (sheet-only path) |
+| `publish` | `uploaded` rows with no `refresh_collect_date`. Plus sheet-only: `not_found`, `no_links`, `no dataset`, `gigantic upload`, `needs scripting`, `collector_hold - *` | `published` then `updated_inventory` (browser path); or `updated_*` (sheet-only path) |
 | `verify_upload` | `updated_inventory`, `updated_inventory-error` | Unchanged on match; `re-uploaded` on repair; `updated_inventory-error` on mismatch; retry success → `updated_inventory`. File count and size include files inside published-view folders. |
 | `check_source` | `updated_inventory` (skips a row whose `last_source_check` is newer than `--recheck-after-days`, default 30, unless `--ids` names it). `--retry` selects `source_check-error`. | Unchanged stays `updated_inventory` and updates `last_source_check` plus `source_snapshot` only. Differences become `source_changed` and append `Update History.txt`. A missing catalog page becomes `source_unavailable`. Failure becomes `source_check-error`. |
-| `republish` | `re-uploaded` | `updated_inventory` (V2 URL / republish note) |
+| `republish` | `re-uploaded`. `republish --refresh` selects `uploaded` rows that have `refresh_collect_date` (`uploaded-error` on `--retry`). | `updated_inventory`. Missing-file repair writes the V2 URL. A refresh writes the next version URL and a version title such as `V2 2026-12-24`. |
 
 ---
 
@@ -216,6 +216,8 @@ stateDiagram-v2
   re_uploaded --> updated_inventory: republish
   re_uploaded --> re_uploaded_error: republish gate / failure
   re_uploaded_error: re-uploaded-error
+  uploaded_refresh: uploaded with refresh_collect_date
+  uploaded_refresh --> updated_inventory: republish --refresh
 ```
 
 ---

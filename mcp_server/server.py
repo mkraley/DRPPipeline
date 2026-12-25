@@ -669,7 +669,11 @@ def set_project_status(drpid: int, status: str, dry_run: bool = True) -> str:
         if "next_step" in columns:
             from storage.NextStep import next_step_for_status
 
-            step = next_step_for_status(status, current.get("status_notes"))
+            step = next_step_for_status(
+                status,
+                current.get("status_notes"),
+                current.get("refresh_collect_date"),
+            )
             con.execute(
                 "UPDATE projects SET status = ?, next_step = ? WHERE DRPID = ?",
                 (status, step, drpid),

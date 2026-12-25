@@ -769,6 +769,8 @@ class Orchestrator:
         info = MODULES[module]
         prereq = info["prereq"]
         class_name = info["class_name"]
+        if module == "republish" and bool(getattr(Args, "refresh", False)):
+            class_name = "DataLumosRefreshRepublisher"
         
         # Initialize storage
         Storage.initialize(Args.storage_implementation, db_path=Path(Args.db_path))
@@ -844,9 +846,16 @@ class Orchestrator:
                     )
                     for prefix in COLLECTOR_HOLD_PREFIXES
                 ]
+                from orchestration.refresh_republish_select import (
+                    first_publish_projects,
+                )
+
+                publish_kwargs = {**list_kwargs, "num_rows": None}
                 projects = _merge_project_lists(
                     [
-                        _list_by_base_status("uploaded", **list_kwargs),
+                        first_publish_projects(
+                            _list_by_base_status("uploaded", **publish_kwargs)
+                        ),
                         _list_by_base_status("not_found", **list_kwargs),
                         _list_by_base_status("no_links", **list_kwargs),
                         _list_by_base_status("no dataset", **list_kwargs),
@@ -970,6 +979,20 @@ class Orchestrator:
                     "Orchestrator listing eligible projects prereq='source_changed' refresh=True"
                 )
                 projects = _list_by_base_status("source_changed", **list_kwargs)
+            elif module == "republish" and bool(getattr(Args, "refresh", False)):
+                from orchestration.refresh_republish_select import (
+                    refresh_uploaded_projects,
+                )
+
+                Logger.info(
+                    "Orchestrator listing eligible projects prereq='uploaded' refresh=True"
+                )
+                refresh_kwargs = {**list_kwargs, "num_rows": None}
+                projects = refresh_uploaded_projects(
+                    _list_by_base_status("uploaded", **refresh_kwargs)
+                )
+                if not ids and num_rows is not None:
+                    projects = projects[:num_rows]
             else:
                 Logger.info(
                     f"Orchestrator listing eligible projects prereq={prereq!r} retry={retry}"

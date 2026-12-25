@@ -306,12 +306,13 @@ class StorageSQLLite:
         """Set next_step from status on rows where it is still null or stale."""
         assert self._connection is not None
         rows = self._connection.execute(
-            "SELECT DRPID, status, status_notes FROM projects WHERE next_step IS NULL"
+            "SELECT DRPID, status, status_notes, refresh_collect_date "
+            "FROM projects WHERE next_step IS NULL"
         ).fetchall()
-        for drpid, status, notes in rows:
+        for drpid, status, notes, refresh_date in rows:
             self._connection.execute(
                 "UPDATE projects SET next_step = ? WHERE DRPID = ?",
-                (next_step_for_status(status, notes), drpid),
+                (next_step_for_status(status, notes, refresh_date), drpid),
             )
         # Refresh finish-wait rows that still point at the old next_step value.
         stale_finish = self._connection.execute(
@@ -323,7 +324,17 @@ class StorageSQLLite:
                 "UPDATE projects SET next_step = ? WHERE DRPID = ?",
                 (next_step_for_status("finish wait", notes), drpid),
             )
-        if rows or stale_finish:
+        stale_refresh = self._connection.execute(
+            "SELECT DRPID, status_notes, refresh_collect_date FROM projects "
+            "WHERE status = 'uploaded' AND next_step = 'publish' "
+            "AND refresh_collect_date IS NOT NULL AND refresh_collect_date != ''"
+        ).fetchall()
+        for drpid, notes, refresh_date in stale_refresh:
+            self._connection.execute(
+                "UPDATE projects SET next_step = ? WHERE DRPID = ?",
+                (next_step_for_status("uploaded", notes, refresh_date), drpid),
+            )
+        if rows or stale_finish or stale_refresh:
             self._connection.commit()
     
     def create_record(self, source_url: str) -> int:
@@ -404,11 +415,19 @@ class StorageSQLLite:
         if "status" not in values or "next_step" in values:
             return values
         notes = values.get("status_notes")
-        if "status_notes" not in values:
+        refresh_date = values.get("refresh_collect_date")
+        if "status_notes" not in values or "refresh_collect_date" not in values:
             current = self.get(drpid)
-            notes = current.get("status_notes") if current else None
+            if "status_notes" not in values:
+                notes = current.get("status_notes") if current else None
+            if "refresh_collect_date" not in values:
+                refresh_date = (
+                    current.get("refresh_collect_date") if current else None
+                )
         updates = dict(values)
-        updates["next_step"] = next_step_for_status(values.get("status"), notes)
+        updates["next_step"] = next_step_for_status(
+            values.get("status"), notes, refresh_date
+        )
         return updates
 
     def _with_last_change(self, values: Dict[str, Any]) -> Dict[str, Any]:

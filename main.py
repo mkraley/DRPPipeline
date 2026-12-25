@@ -35,6 +35,7 @@ MODULES
   resume_upload         Upload files added by resume_download (status downloaded)
   publish               Update the Google Sheet with DataLumos links
   republish             Re-publish projects after missing-file repair (status re-uploaded)
+                        (--refresh publishes the next version of uploaded refresh rows)
   verify_upload         Verify uploaded file counts/sizes against DataLumos view pages
   check_source          Compare published projects with their catalog pages
                         (USFS first; --recheck-after-days, default 30)
@@ -69,6 +70,9 @@ USFS COLLECTOR
                           Success is collected - refresh, or
                           collected - large - refresh / collected - xlarge - refresh
                           when the changed files exceed the usual size budget.
+                          republish: uploaded rows with refresh_collect_date.
+                          Publishes the next version with a title such as
+                          V2 2026-12-24.
 
 UPLOAD
   --ui-upload             Create the project and fill metadata in the browser form.
