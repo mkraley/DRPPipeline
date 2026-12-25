@@ -130,7 +130,14 @@ def _download_from_navigation(page: Any, url: str) -> Any | None:
     and delays the HTTP fallback.
     """
     captured: list[Any] = []
-    page.on("download", captured.append)
+
+    def capture(download: Any) -> None:
+        """Store a download event so navigation can return it."""
+        captured.append(download)
+
+    # Playwright wraps the handler with setattr. list.append is a builtin
+    # method and cannot take that attribute, so the download never starts.
+    page.on("download", capture)
     response = _goto_for_download(page, url)
     if captured:
         return captured[0]

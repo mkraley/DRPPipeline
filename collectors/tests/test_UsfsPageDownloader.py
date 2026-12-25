@@ -246,8 +246,13 @@ class TestUsfsPageDownloader(unittest.TestCase):
             Path(path).write_bytes(b"PK\x03\x04")
 
         mock_download.save_as.side_effect = _save_as
-        mock_page.goto.side_effect = Exception("Page.goto: Download is starting")
-        mock_page.wait_for_event.return_value = mock_download
+
+        def _start_download(*_args: Any, **_kwargs: Any) -> None:
+            handler = mock_page.on.call_args[0][1]
+            handler(mock_download)
+            raise Exception("Page.goto: Download is starting")
+
+        mock_page.goto.side_effect = _start_download
         downloader._session.new_page = MagicMock(return_value=mock_page)
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "names.zip"
@@ -259,10 +264,39 @@ class TestUsfsPageDownloader(unittest.TestCase):
             self.assertEqual(size, 4)
             self.assertEqual(dest.read_bytes(), b"PK\x03\x04")
         mock_page.on.assert_called_once()
-        mock_page.wait_for_event.assert_called_once()
+        handler = mock_page.on.call_args[0][1]
+        self.assertTrue(callable(handler))
+        self.assertNotEqual(type(handler).__name__, "builtin_function_or_method")
+        mock_page.wait_for_event.assert_not_called()
         mock_page.request.get.assert_not_called()
         mock_page.expect_download.assert_not_called()
         mock_restart.assert_called_once()
+
+    @patch.object(UsfsPageDownloader, "_restart_browser", return_value=True)
+    def test_download_file_waits_when_download_event_is_late(
+        self, _mock_restart: MagicMock
+    ) -> None:
+        """A download that starts after goto still saves through wait_for_event."""
+        downloader = UsfsPageDownloader()
+        mock_page = MagicMock()
+        mock_download = MagicMock()
+
+        def _save_as(path: str) -> None:
+            Path(path).write_bytes(b"PK\x03\x04")
+
+        mock_download.save_as.side_effect = _save_as
+        mock_page.goto.side_effect = Exception("Page.goto: Download is starting")
+        mock_page.wait_for_event.return_value = mock_download
+        downloader._session.new_page = MagicMock(return_value=mock_page)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "names.zip"
+            size, ok = downloader.download_file(
+                "https://www.ssa.gov/oact/babynames/names.zip",
+                dest,
+            )
+            self.assertTrue(ok)
+            self.assertEqual(size, 4)
+        mock_page.wait_for_event.assert_called_once()
 
     @patch.object(UsfsPageDownloader, "_restart_browser", return_value=True)
     def test_download_file_returns_when_navigation_is_not_a_download(
